@@ -3,12 +3,14 @@
 #include <QMainWindow>
 
 class ExpenseTracker;
+class QBoxLayout;
 class QComboBox;
 class QDateEdit;
 class QLabel;
 class QLineEdit;
 class QListView;
 class QPlainTextEdit;
+class QResizeEvent;
 
 class ExpenseWindow : public QMainWindow
 {
@@ -16,6 +18,9 @@ class ExpenseWindow : public QMainWindow
 
 public:
     explicit ExpenseWindow(QWidget *parent = nullptr);
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     QWidget *createExpenseForm(QWidget *parent);
@@ -28,6 +33,7 @@ private:
     void updateSummary();
 
     ExpenseTracker *tracker_;
+    QBoxLayout *panels_ = nullptr;
     QDateEdit *date_;
     QLineEdit *title_;
     QLineEdit *amount_;

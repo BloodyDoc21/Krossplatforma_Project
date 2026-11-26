@@ -17,6 +17,7 @@
 #include <QPersistentModelIndex>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QStatusBar>
 #include <QStyle>
 #include <QToolBar>
@@ -29,9 +30,12 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     setWindowTitle(tr("Трекер расходов"));
 
     auto *central = new QWidget(this);
-    auto *layout = new QVBoxLayout(central);
-    layout->addWidget(createExpenseForm(central));
-    layout->addWidget(createHistoryPanel(central), 1);
+    panels_ = new QVBoxLayout(central);
+    panels_->setObjectName(QStringLiteral("expensePanels"));
+    panels_->setContentsMargins(12, 12, 12, 12);
+    panels_->setSpacing(12);
+    panels_->addWidget(createExpenseForm(central));
+    panels_->addWidget(createHistoryPanel(central), 1);
     setCentralWidget(central);
     setupActions();
 
@@ -54,11 +58,28 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     title_->setFocus();
 }
 
+void ExpenseWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    if (!panels_)
+        return;
+
+    constexpr int sideBySideWidth = 850;
+    const bool wide = event->size().width() >= sideBySideWidth;
+    const auto direction = wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
+    if (panels_->direction() != direction) {
+        panels_->setDirection(direction);
+        panels_->setStretch(0, wide ? 1 : 0);
+    }
+}
+
 QWidget *ExpenseWindow::createExpenseForm(QWidget *parent)
 {
     auto *group = new QGroupBox(tr("Новый расход"), parent);
     auto *column = new QVBoxLayout(group);
     auto *form = new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     column->addLayout(form);
 
     date_ = new QDateEdit(QDate::currentDate(), group);
@@ -100,6 +121,7 @@ QWidget *ExpenseWindow::createExpenseForm(QWidget *parent)
     actions->addWidget(reset);
     actions->addWidget(save);
     column->addLayout(actions);
+    column->addStretch();
 
     connect(reset, &QPushButton::clicked, this, &ExpenseWindow::resetForm);
     connect(save, &QPushButton::clicked, this, &ExpenseWindow::submitExpense);
