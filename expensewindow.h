@@ -20,6 +20,9 @@ public:
 private:
     QWidget *createExpenseForm(QWidget *parent);
     QWidget *createHistoryPanel(QWidget *parent);
+    void setupActions();
+    void removeSelectedExpense();
+    void clearHistory();
     void submitExpense();
     void resetForm();
     void updateSummary();

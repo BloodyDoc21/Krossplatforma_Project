@@ -1,17 +1,25 @@
 #include "expensewindow.h"
 #include "expensetracker.h"
 
+#include <QAction>
 #include <QComboBox>
 #include <QDateEdit>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QItemSelectionModel>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPersistentModelIndex>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStatusBar>
+#include <QStyle>
+#include <QToolBar>
 #include <QVBoxLayout>
 
 ExpenseWindow::ExpenseWindow(QWidget *parent)
@@ -25,6 +33,7 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     layout->addWidget(createExpenseForm(central));
     layout->addWidget(createHistoryPanel(central), 1);
     setCentralWidget(central);
+    setupActions();
 
     connect(tracker_, &ExpenseTracker::rowsInserted, this, &ExpenseWindow::updateSummary);
     connect(tracker_, &ExpenseTracker::rowsRemoved, this, &ExpenseWindow::updateSummary);
@@ -112,6 +121,88 @@ QWidget *ExpenseWindow::createHistoryPanel(QWidget *parent)
     summary_->setObjectName(QStringLiteral("historySummary"));
     layout->addWidget(summary_);
     return group;
+}
+
+void ExpenseWindow::setupActions()
+{
+    auto *file = menuBar()->addMenu(tr("Файл"));
+    auto *expenses = menuBar()->addMenu(tr("Расходы"));
+    auto *help = menuBar()->addMenu(tr("Справка"));
+
+    auto *newExpense = file->addAction(style()->standardIcon(QStyle::SP_FileIcon),
+                                      tr("Новый расход"));
+    newExpense->setObjectName(QStringLiteral("newExpenseAction"));
+    newExpense->setShortcut(QKeySequence::New);
+    connect(newExpense, &QAction::triggered, this, &ExpenseWindow::resetForm);
+
+    auto *save = file->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton),
+                                 tr("Сохранить расход"));
+    save->setObjectName(QStringLiteral("saveExpenseAction"));
+    save->setShortcut(QKeySequence::Save);
+    connect(save, &QAction::triggered, this, &ExpenseWindow::submitExpense);
+    file->addSeparator();
+    auto *quit = file->addAction(tr("Выход"));
+    quit->setShortcut(QKeySequence::Quit);
+    connect(quit, &QAction::triggered, this, &QWidget::close);
+
+    auto *remove = expenses->addAction(style()->standardIcon(QStyle::SP_TrashIcon),
+                                       tr("Удалить выбранный расход…"));
+    remove->setObjectName(QStringLiteral("removeExpenseAction"));
+    connect(remove, &QAction::triggered, this, &ExpenseWindow::removeSelectedExpense);
+    const auto updateRemove = [this, remove] {
+        remove->setEnabled(list_->selectionModel()->hasSelection());
+    };
+    connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged, this, updateRemove);
+    connect(tracker_, &ExpenseTracker::modelReset, this, updateRemove);
+    updateRemove();
+
+    auto *clear = expenses->addAction(tr("Очистить историю…"));
+    clear->setObjectName(QStringLiteral("clearHistoryAction"));
+    connect(clear, &QAction::triggered, this, &ExpenseWindow::clearHistory);
+    const auto updateClear = [this, clear] { clear->setEnabled(tracker_->rowCount() > 0); };
+    connect(tracker_, &ExpenseTracker::rowsInserted, this, updateClear);
+    connect(tracker_, &ExpenseTracker::rowsRemoved, this, updateClear);
+    connect(tracker_, &ExpenseTracker::modelReset, this, updateClear);
+    updateClear();
+
+    auto *about = help->addAction(tr("О программе"));
+    connect(about, &QAction::triggered, this, [this] {
+        QMessageBox::about(this, tr("Трекер расходов"),
+                           tr("Записывайте расходы по датам и категориям "
+                              "и просматривайте сохранённую историю."));
+    });
+
+    auto *toolbar = new QToolBar(tr("Расходы"), this);
+    toolbar->setObjectName(QStringLiteral("expenseToolbar"));
+    toolbar->setMovable(false);
+    toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    toolbar->addAction(newExpense);
+    toolbar->addAction(save);
+    toolbar->addAction(remove);
+    addToolBar(Qt::TopToolBarArea, toolbar);
+}
+
+void ExpenseWindow::removeSelectedExpense()
+{
+    const auto selection = list_->selectionModel()->selectedIndexes();
+    if (selection.isEmpty())
+        return;
+
+    const QPersistentModelIndex selected(selection.first());
+    const auto answer = QMessageBox::question(this, tr("Удаление расхода"),
+                                              tr("Удалить выбранный расход?"),
+                                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer == QMessageBox::Yes && selected.isValid() && tracker_->removeRow(selected.row()))
+        statusBar()->showMessage(tr("Расход удалён."), 4000);
+}
+
+void ExpenseWindow::clearHistory()
+{
+    const auto answer = QMessageBox::question(this, tr("Очистка истории"),
+                                              tr("Удалить все расходы из истории?"),
+                                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer == QMessageBox::Yes && tracker_->clearExpenses())
+        statusBar()->showMessage(tr("История очищена."), 4000);
 }
 
 void ExpenseWindow::submitExpense()
