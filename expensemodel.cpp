@@ -1,0 +1,125 @@
+#include "expensetracker.h"
+
+#include <QLockFile>
+#include <QPersistentModelIndex>
+
+#include <utility>
+
+int ExpenseTracker::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : static_cast<int>(expenses_.size());
+}
+
+QVariant ExpenseTracker::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.model() != this || index.row() >= rowCount())
+        return {};
+
+    const auto &expense = expenses_.at(index.row());
+    switch (role) {
+    case Qt::DisplayRole: {
+        QString text = tr("%1 — %2").arg(expense.title, formatAmount(expense.kopecks));
+        if (!expense.category.isEmpty())
+            text += tr(" · %1").arg(expense.category);
+        return text;
+    }
+    case Qt::EditRole:
+        return expense.title;
+    case Qt::ToolTipRole:
+        if (!expense.note.isEmpty()) {
+            return QStringLiteral("<qt>%1</qt>").arg(
+                expense.note.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>")));
+        }
+        return {};
+    default:
+        return {};
+    }
+}
+
+Qt::ItemFlags ExpenseTracker::flags(const QModelIndex &index) const
+{
+    auto result = QAbstractListModel::flags(index);
+    if (index.isValid())
+        result |= Qt::ItemIsEditable;
+    return result;
+}
+
+bool ExpenseTracker::setData(const QModelIndex &index, const QVariant &value, int role)
+{
+    if (role != Qt::EditRole || !index.isValid() || index.model() != this
+        || index.row() >= rowCount()) {
+        return false;
+    }
+
+    const QString title = value.toString().trimmed();
+    if (title.isEmpty()) {
+        emit errorOccurred(tr("Введите название расхода."));
+        return false;
+    }
+
+    const QPersistentModelIndex guard(index);
+    QLockFile lock(historyPath_ + QStringLiteral(".lock"));
+    if (!prepareHistory(lock) || !checkUnchanged(guard))
+        return false;
+
+    if (expenses_.at(index.row()).title == title)
+        return true;
+
+    auto updated = expenses_;
+    updated[index.row()].title = title;
+    if (!saveHistory(updated))
+        return false;
+
+    expenses_ = std::move(updated);
+    lock.unlock();
+    emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole});
+    return true;
+}
+
+bool ExpenseTracker::removeRows(int row, int count, const QModelIndex &parent)
+{
+    return !parent.isValid() && removeRange(row, count, false);
+}
+
+bool ExpenseTracker::clearExpenses()
+{
+    return removeRange(0, rowCount(), true);
+}
+
+bool ExpenseTracker::removeRange(int row, int count, bool reset)
+{
+    if (row < 0 || count <= 0 || count > rowCount() - row)
+        return false;
+
+    const QPersistentModelIndex guard(index(row, 0));
+    QLockFile lock(historyPath_ + QStringLiteral(".lock"));
+    if (!prepareHistory(lock) || !checkUnchanged(guard))
+        return false;
+
+    auto updated = expenses_;
+    qint64 total = total_;
+    for (int i = row; i < row + count; ++i)
+        total -= expenses_.at(i).kopecks;
+    updated.remove(row, count);
+    if (!saveHistory(updated))
+        return false;
+
+    if (reset) {
+        replaceHistory(std::move(updated), total);
+    } else {
+        beginRemoveRows({}, row, row + count - 1);
+        expenses_ = std::move(updated);
+        total_ = total;
+        endRemoveRows();
+    }
+    return true;
+}
+
+bool ExpenseTracker::checkUnchanged(const QPersistentModelIndex &guard)
+{
+    // Если другая копия изменила историю, прежняя строка может означать другой расход.
+    if (guard.isValid())
+        return true;
+    emit errorOccurred(tr("История изменилась. Выберите расход заново."));
+    return false;
+}

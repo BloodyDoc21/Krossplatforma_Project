@@ -1,5 +1,6 @@
 #include "expensewindow.h"
 #include "expenselist.h"
+#include "listdelegate.h"
 #include "adaptivefield.h"
 
 #include <QCheckBox>
@@ -8,6 +9,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -49,9 +51,11 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
 
     setupEntryForm();
 
-    list_ = new ExpenseList(this);
+    list_ = new ExpenseList(tracker_, this);
+    list_->setItemDelegate(new ListDelegate(list_));
     list_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     rootLayout_->addWidget(list_);
+    setupExpenseActions();
     setupSummaryPanel();
 
     status_ = new TrackedWidget<QLabel>(QStringLiteral("status"), this);
@@ -60,7 +64,12 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     rootLayout_->addWidget(status_);
     setupReview();
 
-    connect(tracker_, &ExpenseTracker::expenseAdded, this, &ExpenseWindow::refreshExpenses);
+    connect(tracker_, &ExpenseTracker::rowsInserted, this, &ExpenseWindow::refreshSummary);
+    connect(tracker_, &ExpenseTracker::rowsRemoved, this, &ExpenseWindow::refreshSummary);
+    connect(tracker_, &ExpenseTracker::modelReset, this, &ExpenseWindow::refreshSummary);
+    connect(tracker_, &ExpenseTracker::rowsRemoved, this, &ExpenseWindow::updateShortcuts);
+    connect(tracker_, &ExpenseTracker::modelReset, this, &ExpenseWindow::updateShortcuts);
+    connect(tracker_, &ExpenseTracker::dataChanged, this, &ExpenseWindow::updateShortcuts);
     connect(tracker_, &ExpenseTracker::expenseAdded, this, [this](const Expense &expense) {
         clearEntryForm();
         status_->setText(tr("Записано: %1").arg(expense.title));
@@ -68,7 +77,7 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     connect(tracker_, &ExpenseTracker::errorOccurred, status_, &QLabel::setText);
 
     tracker_->loadHistory();
-    refreshExpenses();
+    refreshSummary();
 }
 
 ExpenseWindow::~ExpenseWindow()
@@ -246,20 +255,44 @@ void ExpenseWindow::submitExpense()
                          note_->toPlainText());
 }
 
-void ExpenseWindow::refreshExpenses()
+void ExpenseWindow::setupExpenseActions()
 {
-    const int previous = list_->currentRow();
-    list_->clear();
-    for (const auto &expense : tracker_->expenses()) {
-        QString text = tr("%1 — %2").arg(expense.title, formatAmount(expense.kopecks));
-        if (!expense.category.isEmpty())
-            text += tr(" · %1").arg(expense.category);
-        auto *item = new QListWidgetItem(text, list_);
-        if (!expense.note.isEmpty())
-            item->setToolTip(QStringLiteral("<qt>%1</qt>").arg(
-                expense.note.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"))));
-    }
-    list_->selectExpense(previous);
+    auto *actions = new QHBoxLayout;
+    auto *remove = new TrackedWidget<QPushButton>(QStringLiteral("removeExpense"), this);
+    remove->setText(tr("Удалить выделенное"));
+    auto *clear = new TrackedWidget<QPushButton>(QStringLiteral("clearExpenses"), this);
+    clear->setText(tr("Очистить расходы"));
+    actions->addWidget(remove);
+    actions->addWidget(clear);
+    actions->addStretch();
+    rootLayout_->addLayout(actions);
+
+    const auto updateButtons = [this, remove, clear] {
+        remove->setEnabled(list_->selectionModel()->hasSelection());
+        clear->setEnabled(tracker_->rowCount() > 0);
+    };
+    connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged, this, updateButtons);
+    connect(tracker_, &ExpenseTracker::rowsInserted, this, updateButtons);
+    connect(tracker_, &ExpenseTracker::rowsRemoved, this, updateButtons);
+    connect(tracker_, &ExpenseTracker::modelReset, this, updateButtons);
+    connect(remove, &QPushButton::clicked, this, [this] {
+        const auto selection = list_->selectionModel()->selectedIndexes();
+        if (!selection.isEmpty() && tracker_->removeRow(selection.first().row())) {
+            status_->setText(tr("Расход удалён."));
+            qDebug() << "[CRUD] expense removed";
+        }
+    });
+    connect(clear, &QPushButton::clicked, this, [this] {
+        if (tracker_->clearExpenses()) {
+            status_->setText(tr("Список расходов очищен."));
+            qDebug() << "[CRUD] expenses cleared";
+        }
+    });
+    updateButtons();
+}
+
+void ExpenseWindow::refreshSummary()
+{
     if (totalLabel_)
         totalLabel_->setText(tr("Итого: %1").arg(formatAmount(tracker_->total())));
     if (countLabel_)
@@ -436,7 +469,8 @@ void ExpenseWindow::connectSelectionHandler()
     if (selectionInTitle_) {
         selectionConnection_ = connect(list_, &ExpenseList::expenseSelected, this,
                                        [this](const QString &text) {
-            setWindowTitle(tr("Трекер расходов — %1").arg(text));
+            setWindowTitle(text.isEmpty() ? tr("Трекер расходов")
+                                          : tr("Трекер расходов — %1").arg(text));
         });
         status_->setText(tr("Выбор отображается в заголовке окна."));
     } else {
@@ -448,34 +482,53 @@ void ExpenseWindow::connectSelectionHandler()
 
 void ExpenseWindow::addShortcut()
 {
-    const auto *item = list_->currentItem();
-    if (!item) {
+    const QPersistentModelIndex index(list_->currentIndex());
+    if (!index.isValid()) {
         status_->setText(tr("Сначала выберите расход в списке."));
         return;
     }
 
-    const int row = list_->currentRow();
     auto *bar = shortcutsLayout_->parentWidget();
     auto *button = new TrackedWidget<QPushButton>(QStringLiteral("expenseShortcut"), bar);
-    const QString text = item->text();
     button->setText(tr("Добавлено"));
-    button->setToolTip(text);
+    button->setToolTip(index.data().toString().toHtmlEscaped());
     shortcutsLayout_->insertWidget(shortcutsLayout_->count() - 1, button);
-    shortcuts_.append(button);
-    connect(button, &QPushButton::clicked, this, [this, row] {
-        list_->selectExpense(row);
-        qDebug() << "[DYNAMIC] shortcut clicked, row:" << row;
+    shortcuts_.append({button, index});
+    connect(button, &QPushButton::clicked, this, [this, index] {
+        if (index.isValid()) {
+            list_->selectExpense(index.row());
+            qDebug() << "[DYNAMIC] shortcut clicked, row:" << index.row();
+        }
     });
-    QTimer::singleShot(600, button, [button, text] {
-        button->setText(button->fontMetrics().elidedText(text, Qt::ElideRight, 220));
-    });
-    qDebug() << "[DYNAMIC] shortcut connected, row:" << row;
+    QTimer::singleShot(600, button, [this] { updateShortcuts(); });
+    qDebug() << "[DYNAMIC] shortcut connected, row:" << index.row();
+}
+
+void ExpenseWindow::updateShortcuts()
+{
+    // Устойчивый индекс перемещается вместе со строкой и обнуляется при её удалении.
+    for (qsizetype i = shortcuts_.size(); i > 0; --i) {
+        const auto &shortcut = shortcuts_.at(i - 1);
+        auto *button = shortcut.button.data();
+        if (button && shortcut.index.isValid()) {
+            const QString text = shortcut.index.data().toString();
+            button->setText(button->fontMetrics().elidedText(text, Qt::ElideRight, 220));
+            button->setToolTip(text.toHtmlEscaped());
+        } else {
+            if (button) {
+                button->hide();
+                shortcutsLayout_->removeWidget(button);
+                button->deleteLater();
+            }
+            shortcuts_.removeAt(i - 1);
+        }
+    }
 }
 
 void ExpenseWindow::clearShortcuts()
 {
-    for (const auto &button : shortcuts_) {
-        if (button) {
+    for (const auto &shortcut : shortcuts_) {
+        if (auto *button = shortcut.button.data()) {
             button->hide();
             shortcutsLayout_->removeWidget(button);
             button->deleteLater();

@@ -2,6 +2,7 @@
 
 #include "expensetracker.h"
 
+#include <QPersistentModelIndex>
 #include <QPointer>
 #include <QWidget>
 
@@ -29,7 +30,7 @@ protected:
 
 private slots:
     void submitExpense();
-    void refreshExpenses();
+    void refreshSummary();
     void moveTotal();
     void removeSummary();
     void demonstrateDetach();
@@ -44,6 +45,8 @@ private:
     void dumpFieldPolicies();
     void dumpFieldSizes();
     void setupSummaryPanel();
+    void setupExpenseActions();
+    void updateShortcuts();
     void setupReview();
     void updateIntervalLabel();
     void connectTimerHandler();
@@ -72,7 +75,11 @@ private:
     QLabel *intervalLabel_;
     QLabel *modeLabel_;
     QHBoxLayout *shortcutsLayout_;
-    QList<QPointer<QPushButton>> shortcuts_;
+    struct Shortcut {
+        QPointer<QPushButton> button;
+        QPersistentModelIndex index;
+    };
+    QList<Shortcut> shortcuts_;
     ReviewMode reviewMode_ = ReviewMode::Cycle;
     bool selectionInTitle_ = false;
     QMetaObject::Connection timerConnection_;

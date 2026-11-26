@@ -18,7 +18,7 @@ QString formatAmount(qint64 kopecks)
 }
 
 ExpenseTracker::ExpenseTracker(QString historyPath, QObject *parent)
-    : QObject(parent), historyPath_(std::move(historyPath))
+    : QAbstractListModel(parent), historyPath_(std::move(historyPath))
 {
 }
 
@@ -37,9 +37,8 @@ void ExpenseTracker::loadHistory()
     historyLoaded_ = false;
     QFile file(historyPath_);
     if (!file.exists()) {
-        expenses_.clear();
-        total_ = 0;
         historyLoaded_ = true;
+        replaceHistory({}, 0);
         return;
     }
     if (!file.open(QIODevice::ReadOnly)) {
@@ -68,9 +67,30 @@ void ExpenseTracker::loadHistory()
                        object.value("note").toString()});
         total += kopecks;
     }
-    expenses_ = std::move(loaded);
-    total_ = total;
     historyLoaded_ = true;
+    replaceHistory(std::move(loaded), total);
+}
+
+void ExpenseTracker::replaceHistory(QList<Expense> expenses, qint64 total)
+{
+    if (expenses_ == expenses)
+        return;
+
+    beginResetModel();
+    expenses_ = std::move(expenses);
+    total_ = total;
+    endResetModel();
+}
+
+bool ExpenseTracker::prepareHistory(QLockFile &lock)
+{
+    if (!lock.tryLock()) {
+        emit errorOccurred(tr("История занята или недоступна для записи."));
+        return false;
+    }
+    // Повторно читаем историю под блокировкой на случай другой копии приложения.
+    loadHistory();
+    return historyLoaded_;
 }
 
 void ExpenseTracker::addExpense(const QString &amount, const QString &title,
@@ -84,13 +104,7 @@ void ExpenseTracker::addExpense(const QString &amount, const QString &title,
     const qint64 rubles = match.captured(1).toLongLong(&valid);
     const qint64 cents = match.captured(2).leftJustified(2, QLatin1Char('0')).toInt();
     QLockFile lock(historyPath_ + QStringLiteral(".lock"));
-    if (!lock.tryLock()) {
-        emit errorOccurred(tr("История занята или недоступна для записи."));
-        return;
-    }
-    // Повторно читаем историю под блокировкой на случай другой копии приложения.
-    loadHistory();
-    if (!historyLoaded_)
+    if (!prepareHistory(lock))
         return;
 
     const auto remaining = std::numeric_limits<qint64>::max() - total_;
@@ -111,8 +125,11 @@ void ExpenseTracker::addExpense(const QString &amount, const QString &title,
     if (!saveHistory(updated))
         return;
 
+    const int row = rowCount();
+    beginInsertRows({}, row, row);
     expenses_ = std::move(updated);
     total_ += expense.kopecks;
+    endInsertRows();
     lock.unlock();
     emit expenseAdded(expense);
 }

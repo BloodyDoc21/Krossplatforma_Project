@@ -1,15 +1,16 @@
 #pragma once
 
-#include <QListWidget>
+#include <QListView>
 
-class ExpenseList : public QListWidget
+class ExpenseList : public QListView
 {
     Q_OBJECT
 
 public:
-    explicit ExpenseList(QWidget *parent = nullptr);
+    ExpenseList(QAbstractItemModel *model, QWidget *parent);
     ~ExpenseList() override;
 
+    int currentRow() const;
     void nextExpense();
     void randomExpense();
     void blinkHighlight();
@@ -21,4 +22,9 @@ signals:
 
 protected:
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
+
+private:
+    int count() const;
+    void announceSelection();
 };

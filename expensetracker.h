@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QAbstractListModel>
 #include <QList>
-#include <QObject>
 #include <QString>
+
+class QLockFile;
 
 struct Expense
 {
@@ -10,11 +12,17 @@ struct Expense
     QString title;
     QString category;
     QString note;
+
+    bool operator==(const Expense &other) const
+    {
+        return kopecks == other.kopecks && title == other.title
+            && category == other.category && note == other.note;
+    }
 };
 
 QString formatAmount(qint64 kopecks);
 
-class ExpenseTracker : public QObject
+class ExpenseTracker : public QAbstractListModel
 {
     Q_OBJECT
 
@@ -22,6 +30,13 @@ public:
     explicit ExpenseTracker(QString historyPath, QObject *parent = nullptr);
     const QList<Expense> &expenses() const;
     qint64 total() const;
+
+    int rowCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    Qt::ItemFlags flags(const QModelIndex &index) const override;
+    bool setData(const QModelIndex &index, const QVariant &value, int role) override;
+    bool removeRows(int row, int count, const QModelIndex &parent = {}) override;
+    bool clearExpenses();
 
 public slots:
     void loadHistory();
@@ -38,7 +53,12 @@ signals:
     void errorOccurred(const QString &message);
 
 private:
+    bool prepareHistory(QLockFile &lock);
+    bool checkUnchanged(const QPersistentModelIndex &guard);
+    void replaceHistory(QList<Expense> expenses, qint64 total);
     bool saveHistory(const QList<Expense> &expenses);
+    bool removeRange(int row, int count, bool reset);
+
     QString historyPath_;
     QList<Expense> expenses_;
     qint64 total_ = 0;
