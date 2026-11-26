@@ -63,8 +63,14 @@ void ExpenseTracker::loadHistory()
             emit errorOccurred(tr("История содержит некорректный расход."));
             return;
         }
+        const QString dateText = object.value("date").toString();
+        const auto date = QDate::fromString(dateText, Qt::ISODate);
+        if (!dateText.isEmpty() && !date.isValid()) {
+            emit errorOccurred(tr("История содержит некорректную дату расхода."));
+            return;
+        }
         loaded.append({kopecks, title, object.value("category").toString(),
-                       object.value("note").toString()});
+                       object.value("note").toString(), date});
         total += kopecks;
     }
     historyLoaded_ = true;
@@ -94,7 +100,8 @@ bool ExpenseTracker::prepareHistory(QLockFile &lock)
 }
 
 void ExpenseTracker::addExpense(const QString &amount, const QString &title,
-                                const QString &category, const QString &note)
+                                const QString &category, const QString &note,
+                                const QDate &date)
 {
     // Храним деньги в целых копейках, чтобы итог не зависел от округления double.
     static const QRegularExpression amountPattern(
@@ -118,8 +125,13 @@ void ExpenseTracker::addExpense(const QString &amount, const QString &title,
         return;
     }
 
+    if (!date.isValid()) {
+        emit errorOccurred(tr("Укажите дату расхода."));
+        return;
+    }
+
     const Expense expense{rubles * 100 + cents, title.trimmed(),
-                          category.trimmed(), note.trimmed()};
+                          category.trimmed(), note.trimmed(), date};
     auto updated = expenses_;
     updated.append(expense);
     if (!saveHistory(updated))
@@ -138,8 +150,11 @@ bool ExpenseTracker::saveHistory(const QList<Expense> &expenses)
 {
     QJsonArray entries;
     for (const auto &expense : expenses) {
-        entries.append(QJsonObject{{"kopecks", expense.kopecks}, {"title", expense.title},
-                                   {"category", expense.category}, {"note", expense.note}});
+        QJsonObject entry{{"kopecks", expense.kopecks}, {"title", expense.title},
+                          {"category", expense.category}, {"note", expense.note}};
+        if (expense.date.isValid())
+            entry.insert("date", expense.date.toString(Qt::ISODate));
+        entries.append(entry);
     }
 
     QSaveFile file(historyPath_);

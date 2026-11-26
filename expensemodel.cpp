@@ -21,6 +21,8 @@ QVariant ExpenseTracker::data(const QModelIndex &index, int role) const
         QString text = tr("%1 — %2").arg(expense.title, formatAmount(expense.kopecks));
         if (!expense.category.isEmpty())
             text += tr(" · %1").arg(expense.category);
+        if (expense.date.isValid())
+            text.prepend(expense.date.toString(QStringLiteral("dd.MM.yyyy")) + QStringLiteral(" · "));
         return text;
     }
     case Qt::EditRole:

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QDate>
 #include <QList>
 #include <QString>
 
@@ -12,11 +13,12 @@ struct Expense
     QString title;
     QString category;
     QString note;
+    QDate date;
 
     bool operator==(const Expense &other) const
     {
         return kopecks == other.kopecks && title == other.title
-            && category == other.category && note == other.note;
+            && category == other.category && note == other.note && date == other.date;
     }
 };
 
@@ -41,7 +43,8 @@ public:
 public slots:
     void loadHistory();
     void addExpense(const QString &amount, const QString &title,
-                    const QString &category = {}, const QString &note = {});
+                    const QString &category = {}, const QString &note = {},
+                    const QDate &date = QDate::currentDate());
     void showExpenses();
     void showTotal();
     void rejectInput(const QString &message);
