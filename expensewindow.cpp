@@ -6,6 +6,9 @@
 #include <QApplication>
 #include <QDockWidget>
 #include <QFile>
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
+#include <QSequentialAnimationGroup>
 #include <QIcon>
 #include <QPalette>
 #include <QComboBox>
@@ -49,6 +52,39 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     chart->setWidget(new ExpenseChart(tracker_, chart));
     addDockWidget(Qt::BottomDockWidgetArea, chart);
     setupActions();
+
+    auto *notice = new QLabel(this);
+    notice->setAccessibleName(tr("Уведомления"));
+    statusBar()->addPermanentWidget(notice);
+    auto *opacity = new QGraphicsOpacityEffect(notice);
+    notice->setGraphicsEffect(opacity);
+    auto *sequence = new QSequentialAnimationGroup(notice);
+    auto *appear = new QPropertyAnimation(opacity, "opacity");
+    appear->setDuration(180);
+    appear->setStartValue(0.0);
+    appear->setEndValue(1.0);
+    appear->setEasingCurve(QEasingCurve::OutCubic);
+    sequence->addAnimation(appear);
+    sequence->addPause(1300);
+    auto *hide = new QPropertyAnimation(opacity, "opacity");
+    hide->setDuration(250);
+    hide->setStartValue(1.0);
+    hide->setEndValue(0.0);
+    sequence->addAnimation(hide);
+    notice->hide();
+    connect(sequence, &QAbstractAnimation::finished, notice, &QWidget::hide);
+    const auto notify = [notice, sequence](const QString &text) {
+        sequence->stop();
+        notice->setText(text);
+        notice->show();
+        sequence->start();
+    };
+    connect(tracker_, &ExpenseTracker::expenseAdded, this, [this, notify] {
+        notify(tr("Добавлено"));
+    });
+    connect(tracker_, &ExpenseTracker::rowsRemoved, this, [this, notify] {
+        notify(tr("Удалено"));
+    });
 
     connect(tracker_, &ExpenseTracker::rowsInserted, this, &ExpenseWindow::updateSummary);
     connect(tracker_, &ExpenseTracker::rowsRemoved, this, &ExpenseWindow::updateSummary);
