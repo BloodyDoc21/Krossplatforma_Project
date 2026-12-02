@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QDate>
+#include <QSqlDatabase>
 #include <QList>
 #include <QString>
 
@@ -32,6 +33,7 @@ class ExpenseTracker : public QAbstractListModel
 
 public:
     explicit ExpenseTracker(QString historyPath, QObject *parent = nullptr);
+    ~ExpenseTracker() override;
     const QList<Expense> &expenses() const;
     qint64 total() const;
 
@@ -69,6 +71,9 @@ private:
     bool prepareHistory(QLockFile &lock);
     bool checkUnchanged(const QPersistentModelIndex &guard);
     void replaceHistory(QList<Expense> expenses, qint64 total);
+    bool openDatabase();
+    bool readDatabase();
+    bool migrateDatabase();
     bool readJson(const QString &path, QList<Expense> &entries, qint64 &total);
     QByteArray serialize(const QList<Expense> &expenses) const;
     bool writeJson(const QString &path, const QList<Expense> &expenses);
@@ -76,7 +81,8 @@ private:
     bool removeRange(int row, int count, bool reset);
 
     QString historyPath_;
+    QString connectionName_;
+    QSqlDatabase database_;
     QList<Expense> expenses_;
     qint64 total_ = 0;
-    bool historyLoaded_ = false;
 };

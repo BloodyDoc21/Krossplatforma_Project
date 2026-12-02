@@ -15,6 +15,8 @@
 #include <QComboBox>
 #include <QDateEdit>
 #include <QDialog>
+#include <QDir>
+#include <QSettings>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -101,10 +103,19 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     });
 
     resize(720, 640);
+    QSettings settings(QDir(expenseDataDirectory()).filePath("settings.ini"), QSettings::IniFormat);
+    restoreGeometry(settings.value("window/geometry").toByteArray());
     statusBar()->showMessage(tr("Готово"));
     tracker_->loadHistory();
     updateSummary();
     title_->setFocus();
+}
+
+void ExpenseWindow::closeEvent(QCloseEvent *event)
+{
+    QSettings settings(QDir(expenseDataDirectory()).filePath("settings.ini"), QSettings::IniFormat);
+    settings.setValue("window/geometry", saveGeometry());
+    QMainWindow::closeEvent(event);
 }
 
 void ExpenseWindow::resizeEvent(QResizeEvent *event)
@@ -223,8 +234,16 @@ void ExpenseWindow::setupActions()
         if (sheet.open(QIODevice::ReadOnly))
             qApp->setStyleSheet(QString::fromUtf8(sheet.readAll()));
     };
-    connect(dark, &QAction::toggled, this, applyTheme);
-    applyTheme(false);
+    connect(dark, &QAction::toggled, this, [applyTheme](bool enabled) {
+        applyTheme(enabled);
+        QSettings settings(QDir(expenseDataDirectory()).filePath("settings.ini"), QSettings::IniFormat);
+        settings.setValue("window/darkTheme", enabled);
+    });
+    QSettings settings(QDir(expenseDataDirectory()).filePath("settings.ini"), QSettings::IniFormat);
+    if (settings.value("window/darkTheme", false).toBool())
+        dark->setChecked(true);
+    else
+        applyTheme(false);
     auto *help = menuBar()->addMenu(tr("Справка"));
 
     auto *newExpense = file->addAction(QIcon(QStringLiteral(":/assets/add.svg")),

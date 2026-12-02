@@ -4,6 +4,10 @@
 #include <QFileInfo>
 #include <QDir>
 #include <QStandardPaths>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QSqlTableModel>
+#include <QUuid>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -26,7 +30,7 @@ QString expenseDataDirectory()
 
 QString defaultHistoryPath()
 {
-    return QDir(expenseDataDirectory()).filePath("history.json");
+    return QDir(expenseDataDirectory()).filePath("expenses.sqlite");
 }
 
 QString formatAmount(qint64 kopecks)
@@ -36,8 +40,68 @@ QString formatAmount(qint64 kopecks)
 }
 
 ExpenseTracker::ExpenseTracker(QString historyPath, QObject *parent)
-    : QAbstractListModel(parent), historyPath_(std::move(historyPath))
+    : QAbstractListModel(parent), historyPath_(std::move(historyPath)),
+      connectionName_(QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
+}
+
+ExpenseTracker::~ExpenseTracker()
+{
+    if (database_.isValid()) {
+        database_.close();
+        database_ = QSqlDatabase{};
+        QSqlDatabase::removeDatabase(connectionName_);
+    }
+}
+
+bool ExpenseTracker::openDatabase()
+{
+    if (database_.isOpen())
+        return true;
+    if (!database_.isValid()) {
+        database_ = QSqlDatabase::addDatabase("QSQLITE", connectionName_);
+        database_.setDatabaseName(historyPath_);
+    }
+    if (!database_.open()) {
+        emit errorOccurred(database_.lastError().text());
+        return false;
+    }
+    QSqlQuery query(database_);
+    if (!query.exec("CREATE TABLE IF NOT EXISTS expenses ("
+                    "id INTEGER PRIMARY KEY, kopecks INTEGER NOT NULL CHECK(kopecks > 0), "
+                    "title TEXT NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL, "
+                    "expense_date TEXT NOT NULL)")) {
+        emit errorOccurred(query.lastError().text());
+        database_.close();
+        return false;
+    }
+    return true;
+}
+
+bool ExpenseTracker::migrateDatabase()
+{
+    QSqlQuery version(database_);
+    if (!version.exec("PRAGMA user_version") || !version.next()) {
+        emit errorOccurred(version.lastError().text());
+        return false;
+    }
+    const int schemaVersion = version.value(0).toInt();
+    version.finish();
+    if (schemaVersion == 1)
+        return true;
+    if (schemaVersion != 0) {
+        emit errorOccurred(tr("Неподдерживаемая версия базы расходов."));
+        return false;
+    }
+
+    auto prior = QDir(QFileInfo(historyPath_).absolutePath()).filePath("history.json");
+    if (!QFile::exists(prior))
+        prior = QFileInfo("history.txt").absoluteFilePath();
+    QList<Expense> entries;
+    qint64 total = 0;
+    if (QFile::exists(prior) && !readJson(prior, entries, total))
+        return false;
+    return saveHistory(entries);
 }
 
 const QList<Expense> &ExpenseTracker::expenses() const
@@ -52,19 +116,43 @@ qint64 ExpenseTracker::total() const
 
 void ExpenseTracker::loadHistory()
 {
-    historyLoaded_ = false;
+    QLockFile lock(historyPath_ + ".lock");
+    if (!prepareHistory(lock))
+        return;
+}
+
+bool ExpenseTracker::readDatabase()
+{
+    if (!openDatabase() || !migrateDatabase())
+        return false;
+    QSqlTableModel table(nullptr, database_);
+    table.setTable("expenses");
+    table.setSort(0, Qt::AscendingOrder);
+    if (!table.select()) {
+        emit errorOccurred(table.lastError().text());
+        return false;
+    }
+    while (table.canFetchMore())
+        table.fetchMore();
     QList<Expense> loaded;
     qint64 total = 0;
-    QString input = historyPath_;
-    if (!QFile::exists(input) && historyPath_.endsWith("/history.json")
-        && QFile::exists("history.txt"))
-        input = QFileInfo("history.txt").absoluteFilePath();
-    if (QFile::exists(input) && !readJson(input, loaded, total))
-        return;
-    if (input != historyPath_ && !writeJson(historyPath_, loaded))
-        return;
-    historyLoaded_ = true;
+    for (int row = 0; row < table.rowCount(); ++row) {
+        const auto money = table.index(row, 1).data().toLongLong();
+        const auto title = table.index(row, 2).data().toString();
+        const auto category = table.index(row, 3).data().toString();
+        const auto note = table.index(row, 4).data().toString();
+        const auto textDate = table.index(row, 5).data().toString();
+        const auto date = QDate::fromString(textDate, Qt::ISODate);
+        if (money <= 0 || money > std::numeric_limits<qint64>::max() - total
+            || title.trimmed().isEmpty() || (!textDate.isEmpty() && !date.isValid())) {
+            emit errorOccurred(tr("База содержит некорректный расход."));
+            return false;
+        }
+        total += money;
+        loaded.append({money, title, category, note, date});
+    }
     replaceHistory(std::move(loaded), total);
+    return true;
 }
 
 bool ExpenseTracker::readJson(const QString &path, QList<Expense> &loaded, qint64 &total)
@@ -121,8 +209,7 @@ bool ExpenseTracker::prepareHistory(QLockFile &lock)
         return false;
     }
     // Повторно читаем историю под блокировкой на случай другой копии приложения.
-    loadHistory();
-    return historyLoaded_;
+    return readDatabase();
 }
 
 bool ExpenseTracker::makeExpense(Expense &result, const QString &amount,
@@ -210,7 +297,37 @@ bool ExpenseTracker::writeJson(const QString &path, const QList<Expense> &expens
 
 bool ExpenseTracker::saveHistory(const QList<Expense> &expenses)
 {
-    return writeJson(historyPath_, expenses);
+    if (!database_.transaction()) {
+        emit errorOccurred(database_.lastError().text());
+        return false;
+    }
+    QSqlQuery query(database_);
+    const auto fail = [this, &query](const QString &message) {
+        query.finish();
+        database_.rollback();
+        emit errorOccurred(message);
+        return false;
+    };
+    if (!query.exec("DELETE FROM expenses")
+        || !query.prepare("INSERT INTO expenses(kopecks, title, category, note, expense_date) "
+                          "VALUES (?, ?, ?, ?, ?)"))
+        return fail(query.lastError().text());
+    for (const auto &expense : expenses) {
+        query.bindValue(0, expense.kopecks);
+        query.bindValue(1, expense.title);
+        query.bindValue(2, expense.category.isNull() ? QStringLiteral("") : expense.category);
+        query.bindValue(3, expense.note.isNull() ? QStringLiteral("") : expense.note);
+        query.bindValue(4, expense.date.isValid() ? expense.date.toString(Qt::ISODate)
+                                                 : QStringLiteral(""));
+        if (!query.exec())
+            return fail(query.lastError().text());
+    }
+    if (!query.exec("PRAGMA user_version = 1"))
+        return fail(query.lastError().text());
+    query.finish();
+    if (!database_.commit())
+        return fail(database_.lastError().text());
+    return true;
 }
 
 bool ExpenseTracker::exportJson(const QString &path)

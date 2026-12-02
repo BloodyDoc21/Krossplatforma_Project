@@ -15,3 +15,7 @@ ui_*
 *.dylib
 history.txt
 history.txt.lock
+/history.json
+/history.json.lock
+/expenses.sqlite*
+/settings.ini

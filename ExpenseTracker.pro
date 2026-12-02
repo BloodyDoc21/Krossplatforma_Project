@@ -1,4 +1,4 @@
-QT = core gui widgets
+QT = core gui widgets sql
 CONFIG += console c++17 warn_on
 CONFIG -= app_bundle
 TARGET = ExpenseTracker
