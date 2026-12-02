@@ -4,6 +4,8 @@
 #include <QAction>
 #include <QComboBox>
 #include <QDateEdit>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -42,6 +44,7 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     connect(tracker_, &ExpenseTracker::rowsInserted, this, &ExpenseWindow::updateSummary);
     connect(tracker_, &ExpenseTracker::rowsRemoved, this, &ExpenseWindow::updateSummary);
     connect(tracker_, &ExpenseTracker::modelReset, this, &ExpenseWindow::updateSummary);
+    connect(tracker_, &ExpenseTracker::dataChanged, this, &ExpenseWindow::updateSummary);
     connect(tracker_, &ExpenseTracker::errorOccurred, this, [this](const QString &error) {
         statusBar()->showMessage(error);
     });
@@ -136,7 +139,8 @@ QWidget *ExpenseWindow::createHistoryPanel(QWidget *parent)
     list_ = new QListView(group);
     list_->setObjectName(QStringLiteral("expenses"));
     list_->setModel(tracker_);
-    list_->setEditTriggers(QAbstractItemView::DoubleClicked);
+    list_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    connect(list_, &QListView::doubleClicked, this, [this] { showExpenseDialog(true); });
     layout->addWidget(list_, 1);
 
     summary_ = new QLabel(group);
@@ -155,7 +159,7 @@ void ExpenseWindow::setupActions()
                                       tr("Новый расход"));
     newExpense->setObjectName(QStringLiteral("newExpenseAction"));
     newExpense->setShortcut(QKeySequence::New);
-    connect(newExpense, &QAction::triggered, this, &ExpenseWindow::resetForm);
+    connect(newExpense, &QAction::triggered, this, [this] { showExpenseDialog(false); });
 
     auto *save = file->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton),
                                  tr("Сохранить расход"));
@@ -170,9 +174,14 @@ void ExpenseWindow::setupActions()
     auto *remove = expenses->addAction(style()->standardIcon(QStyle::SP_TrashIcon),
                                        tr("Удалить выбранный расход…"));
     remove->setObjectName(QStringLiteral("removeExpenseAction"));
+    remove->setShortcut(QKeySequence(QStringLiteral("Ctrl+D")));
+    auto *edit = expenses->addAction(tr("Редактировать выбранный расход…"));
+    connect(edit, &QAction::triggered, this, [this] { showExpenseDialog(true); });
     connect(remove, &QAction::triggered, this, &ExpenseWindow::removeSelectedExpense);
-    const auto updateRemove = [this, remove] {
-        remove->setEnabled(list_->selectionModel()->hasSelection());
+    const auto updateRemove = [this, remove, edit] {
+        const bool selected = list_->selectionModel()->hasSelection();
+        remove->setEnabled(selected);
+        edit->setEnabled(selected);
     };
     connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged, this, updateRemove);
     connect(tracker_, &ExpenseTracker::modelReset, this, updateRemove);
@@ -202,6 +211,62 @@ void ExpenseWindow::setupActions()
     toolbar->addAction(save);
     toolbar->addAction(remove);
     addToolBar(Qt::TopToolBarArea, toolbar);
+}
+
+void ExpenseWindow::showExpenseDialog(bool editing)
+{
+    const auto selection = list_->selectionModel()->selectedIndexes();
+    if (editing && selection.isEmpty())
+        return;
+    const QPersistentModelIndex selected(editing ? selection.first() : QModelIndex{});
+    const Expense initial = editing ? tracker_->expenses().at(selected.row())
+                                    : Expense{0, {}, {}, {}, QDate::currentDate()};
+    QDialog dialog(this);
+    dialog.setWindowTitle(editing ? tr("Редактировать расход") : tr("Новый расход"));
+    auto *form = new QFormLayout(&dialog);
+    auto *date = new QDateEdit(initial.date.isValid() ? initial.date : QDate::currentDate());
+    date->setCalendarPopup(true);
+    date->setDisplayFormat(QStringLiteral("dd.MM.yyyy"));
+    auto *title = new QLineEdit(initial.title);
+    auto *amount = new QLineEdit(editing ? formatAmount(initial.kopecks).section(u' ', 0, 0)
+                                        : QString{});
+    auto *category = new QComboBox;
+    category->setEditable(true);
+    for (int i = 0; i < category_->count(); ++i)
+        category->addItem(category_->itemData(i).toString());
+    category->setCurrentText(initial.category);
+    auto *note = new QPlainTextEdit(initial.note);
+    auto *error = new QLabel;
+    error->setWordWrap(true);
+    form->addRow(tr("Дата"), date);
+    form->addRow(tr("Название"), title);
+    form->addRow(tr("Сумма, ₽"), amount);
+    form->addRow(tr("Категория"), category);
+    form->addRow(tr("Комментарий"), note);
+    form->addRow(error);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(tracker_, &ExpenseTracker::errorOccurred, error, &QLabel::setText);
+    if (!editing)
+        connect(tracker_, &ExpenseTracker::expenseAdded, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        if (!editing) {
+            tracker_->addExpense(amount->text(), title->text(), category->currentText(),
+                                 note->toPlainText(), date->date());
+        } else if (!selected.isValid()) {
+            error->setText(tr("Запись изменилась. Откройте её заново."));
+        } else if (tracker_->updateExpense(selected, amount->text(), title->text(),
+                                           category->currentText(), note->toPlainText(),
+                                           date->date())) {
+            statusBar()->showMessage(tr("Изменения сохранены."), 4000);
+            dialog.accept();
+        }
+    });
+    title->setFocus();
+    dialog.resize(420, 270);
+    dialog.exec();
 }
 
 void ExpenseWindow::removeSelectedExpense()

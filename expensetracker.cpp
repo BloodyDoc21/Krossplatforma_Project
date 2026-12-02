@@ -99,9 +99,9 @@ bool ExpenseTracker::prepareHistory(QLockFile &lock)
     return historyLoaded_;
 }
 
-void ExpenseTracker::addExpense(const QString &amount, const QString &title,
-                                const QString &category, const QString &note,
-                                const QDate &date)
+bool ExpenseTracker::makeExpense(Expense &result, const QString &amount,
+                                 const QString &title, const QString &category,
+                                 const QString &note, const QDate &date, qint64 otherTotal)
 {
     // Храним деньги в целых копейках, чтобы итог не зависел от округления double.
     static const QRegularExpression amountPattern(
@@ -110,28 +110,38 @@ void ExpenseTracker::addExpense(const QString &amount, const QString &title,
     bool valid = false;
     const qint64 rubles = match.captured(1).toLongLong(&valid);
     const qint64 cents = match.captured(2).leftJustified(2, QLatin1Char('0')).toInt();
-    QLockFile lock(historyPath_ + QStringLiteral(".lock"));
-    if (!prepareHistory(lock))
-        return;
-
-    const auto remaining = std::numeric_limits<qint64>::max() - total_;
+    const auto remaining = std::numeric_limits<qint64>::max() - otherTotal;
     if (!valid || (rubles == 0 && cents == 0) || cents > remaining
         || rubles > (remaining - cents) / 100) {
         emit errorOccurred(tr("Введите допустимую положительную сумму с точностью до копеек."));
-        return;
+        return false;
     }
     if (title.trimmed().isEmpty()) {
         emit errorOccurred(tr("Введите название расхода."));
-        return;
+        return false;
     }
 
     if (!date.isValid()) {
         emit errorOccurred(tr("Укажите дату расхода."));
-        return;
+        return false;
     }
 
-    const Expense expense{rubles * 100 + cents, title.trimmed(),
-                          category.trimmed(), note.trimmed(), date};
+    result = {rubles * 100 + cents, title.trimmed(), category.trimmed(),
+              note.trimmed(), date};
+    return true;
+}
+
+void ExpenseTracker::addExpense(const QString &amount, const QString &title,
+                                const QString &category, const QString &note,
+                                const QDate &date)
+{
+    QLockFile lock(historyPath_ + QStringLiteral(".lock"));
+    if (!prepareHistory(lock))
+        return;
+
+    Expense expense;
+    if (!makeExpense(expense, amount, title, category, note, date, total_))
+        return;
     auto updated = expenses_;
     updated.append(expense);
     if (!saveHistory(updated))

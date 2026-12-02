@@ -26,6 +26,7 @@ private:
     QWidget *createExpenseForm(QWidget *parent);
     QWidget *createHistoryPanel(QWidget *parent);
     void setupActions();
+    void showExpenseDialog(bool editing);
     void removeSelectedExpense();
     void clearHistory();
     void submitExpense();

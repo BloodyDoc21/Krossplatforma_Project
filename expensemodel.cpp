@@ -78,6 +78,33 @@ bool ExpenseTracker::setData(const QModelIndex &index, const QVariant &value, in
     return true;
 }
 
+// После успешной записи обновляем ту же строку модели.
+bool ExpenseTracker::updateExpense(const QModelIndex &index, const QString &amount,
+                                   const QString &title, const QString &category,
+                                   const QString &note, const QDate &date)
+{
+    if (!index.isValid() || index.model() != this)
+        return false;
+    const QPersistentModelIndex guard(index);
+    QLockFile lock(historyPath_ + QStringLiteral(".lock"));
+    if (!prepareHistory(lock) || !checkUnchanged(guard))
+        return false;
+
+    const qint64 otherTotal = total_ - expenses_.at(guard.row()).kopecks;
+    Expense replacement;
+    if (!makeExpense(replacement, amount, title, category, note, date, otherTotal))
+        return false;
+    auto updated = expenses_;
+    updated[guard.row()] = replacement;
+    if (!saveHistory(updated))
+        return false;
+    expenses_ = std::move(updated);
+    total_ = otherTotal + replacement.kopecks;
+    lock.unlock();
+    emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole, Qt::ToolTipRole});
+    return true;
+}
+
 bool ExpenseTracker::removeRows(int row, int count, const QModelIndex &parent)
 {
     return !parent.isValid() && removeRange(row, count, false);

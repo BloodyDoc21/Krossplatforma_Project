@@ -39,6 +39,9 @@ public:
     bool setData(const QModelIndex &index, const QVariant &value, int role) override;
     bool removeRows(int row, int count, const QModelIndex &parent = {}) override;
     bool clearExpenses();
+    bool updateExpense(const QModelIndex &index, const QString &amount,
+                       const QString &title, const QString &category,
+                       const QString &note, const QDate &date);
 
 public slots:
     void loadHistory();
@@ -56,6 +59,9 @@ signals:
     void errorOccurred(const QString &message);
 
 private:
+    bool makeExpense(Expense &result, const QString &amount, const QString &title,
+                     const QString &category, const QString &note,
+                     const QDate &date, qint64 otherTotal);
     bool prepareHistory(QLockFile &lock);
     bool checkUnchanged(const QPersistentModelIndex &guard);
     void replaceHistory(QList<Expense> expenses, qint64 total);
