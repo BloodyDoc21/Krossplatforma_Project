@@ -1,7 +1,13 @@
+#include "expensechart.h"
 #include "expensewindow.h"
 #include "expensetracker.h"
 
 #include <QAction>
+#include <QApplication>
+#include <QDockWidget>
+#include <QFile>
+#include <QIcon>
+#include <QPalette>
 #include <QComboBox>
 #include <QDateEdit>
 #include <QDialog>
@@ -21,7 +27,6 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QStatusBar>
-#include <QStyle>
 #include <QToolBar>
 #include <QVBoxLayout>
 
@@ -39,6 +44,10 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     panels_->addWidget(createExpenseForm(central));
     panels_->addWidget(createHistoryPanel(central), 1);
     setCentralWidget(central);
+    auto *chart = new QDockWidget(tr("Расходы по категориям"), this);
+    chart->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    chart->setWidget(new ExpenseChart(tracker_, chart));
+    addDockWidget(Qt::BottomDockWidgetArea, chart);
     setupActions();
 
     connect(tracker_, &ExpenseTracker::rowsInserted, this, &ExpenseWindow::updateSummary);
@@ -153,15 +162,41 @@ void ExpenseWindow::setupActions()
 {
     auto *file = menuBar()->addMenu(tr("Файл"));
     auto *expenses = menuBar()->addMenu(tr("Расходы"));
+    auto *view = menuBar()->addMenu(tr("Вид"));
+    auto *dark = view->addAction(tr("Тёмная тема"));
+    dark->setCheckable(true);
+    const QPalette lightPalette = qApp->palette();
+    const auto applyTheme = [lightPalette](bool enabled) {
+        QPalette colors = lightPalette;
+        if (enabled) {
+            colors.setColor(QPalette::Window, QColor("#24303d"));
+            colors.setColor(QPalette::Base, QColor("#17212b"));
+            colors.setColor(QPalette::Button, QColor("#344456"));
+            colors.setColor(QPalette::WindowText, QColor("#f2f5f8"));
+            colors.setColor(QPalette::Text, QColor("#f2f5f8"));
+            colors.setColor(QPalette::ButtonText, QColor("#f2f5f8"));
+            colors.setColor(QPalette::Highlight, QColor("#428bd0"));
+            colors.setColor(QPalette::HighlightedText, Qt::white);
+            colors.setColor(QPalette::Disabled, QPalette::Text, QColor("#99a7b5"));
+            colors.setColor(QPalette::Disabled, QPalette::ButtonText, QColor("#99a7b5"));
+            colors.setColor(QPalette::Disabled, QPalette::WindowText, QColor("#99a7b5"));
+        }
+        qApp->setPalette(colors);
+        QFile sheet(enabled ? ":/assets/dark.qss" : ":/assets/light.qss");
+        if (sheet.open(QIODevice::ReadOnly))
+            qApp->setStyleSheet(QString::fromUtf8(sheet.readAll()));
+    };
+    connect(dark, &QAction::toggled, this, applyTheme);
+    applyTheme(false);
     auto *help = menuBar()->addMenu(tr("Справка"));
 
-    auto *newExpense = file->addAction(style()->standardIcon(QStyle::SP_FileIcon),
+    auto *newExpense = file->addAction(QIcon(QStringLiteral(":/assets/add.svg")),
                                       tr("Новый расход"));
     newExpense->setObjectName(QStringLiteral("newExpenseAction"));
     newExpense->setShortcut(QKeySequence::New);
     connect(newExpense, &QAction::triggered, this, [this] { showExpenseDialog(false); });
 
-    auto *save = file->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton),
+    auto *save = file->addAction(QIcon(QStringLiteral(":/assets/save.svg")),
                                  tr("Сохранить расход"));
     save->setObjectName(QStringLiteral("saveExpenseAction"));
     save->setShortcut(QKeySequence::Save);
@@ -171,7 +206,7 @@ void ExpenseWindow::setupActions()
     quit->setShortcut(QKeySequence::Quit);
     connect(quit, &QAction::triggered, this, &QWidget::close);
 
-    auto *remove = expenses->addAction(style()->standardIcon(QStyle::SP_TrashIcon),
+    auto *remove = expenses->addAction(QIcon(QStringLiteral(":/assets/delete.svg")),
                                        tr("Удалить выбранный расход…"));
     remove->setObjectName(QStringLiteral("removeExpenseAction"));
     remove->setShortcut(QKeySequence(QStringLiteral("Ctrl+D")));

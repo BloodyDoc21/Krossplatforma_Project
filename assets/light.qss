@@ -1,0 +1,5 @@
+QGroupBox { font-weight: bold; margin-top: 10px; }
+QGroupBox::title { subcontrol-origin: margin; left: 8px; }
+QLineEdit, QComboBox, QDateEdit, QPlainTextEdit { padding: 3px; }
+QToolBar { spacing: 5px; }
+QListView::item { padding: 4px; }

@@ -4,3 +4,6 @@ CONFIG -= app_bundle
 TARGET = ExpenseTracker
 SOURCES += main.cpp console.cpp expensetracker.cpp expensemodel.cpp expensewindow.cpp
 HEADERS += expensetracker.h expensewindow.h
+SOURCES += expensechart.cpp
+HEADERS += expensechart.h
+RESOURCES += assets.qrc

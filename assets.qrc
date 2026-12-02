@@ -1,0 +1,9 @@
+<RCC>
+    <qresource prefix="/">
+        <file>assets/add.svg</file>
+        <file>assets/save.svg</file>
+        <file>assets/delete.svg</file>
+        <file>assets/light.qss</file>
+        <file>assets/dark.qss</file>
+    </qresource>
+</RCC>
