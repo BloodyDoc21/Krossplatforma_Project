@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QDockWidget>
 #include <QFile>
+#include <QFileDialog>
 #include <QGraphicsOpacityEffect>
 #include <QPropertyAnimation>
 #include <QSequentialAnimationGroup>
@@ -35,7 +36,7 @@
 
 ExpenseWindow::ExpenseWindow(QWidget *parent)
     : QMainWindow(parent),
-      tracker_(new ExpenseTracker(QStringLiteral("history.txt"), this))
+      tracker_(new ExpenseTracker(defaultHistoryPath(), this))
 {
     setWindowTitle(tr("Трекер расходов"));
 
@@ -237,6 +238,27 @@ void ExpenseWindow::setupActions()
     save->setObjectName(QStringLiteral("saveExpenseAction"));
     save->setShortcut(QKeySequence::Save);
     connect(save, &QAction::triggered, this, &ExpenseWindow::submitExpense);
+    auto *exportAction = file->addAction(tr("Экспорт в JSON…"));
+    connect(exportAction, &QAction::triggered, this, [this] {
+        auto path = QFileDialog::getSaveFileName(this, tr("Экспорт расходов"),
+            QStringLiteral("expenses.json"), tr("JSON (*.json)"));
+        if (!path.isEmpty()) {
+            if (!path.endsWith(".json", Qt::CaseInsensitive))
+                path += ".json";
+            if (tracker_->exportJson(path))
+                statusBar()->showMessage(tr("JSON сохранён."), 4000);
+        }
+    });
+    auto *importAction = file->addAction(tr("Импорт из JSON…"));
+    connect(importAction, &QAction::triggered, this, [this] {
+        const auto path = QFileDialog::getOpenFileName(this, tr("Импорт расходов"),
+            {}, tr("История (*.json *.txt)"));
+        if (!path.isEmpty() && QMessageBox::question(this, tr("Импорт"),
+                tr("Заменить текущую историю содержимым файла?"),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes
+                && tracker_->importJson(path))
+            statusBar()->showMessage(tr("История импортирована."), 4000);
+    });
     file->addSeparator();
     auto *quit = file->addAction(tr("Выход"));
     quit->setShortcut(QKeySequence::Quit);

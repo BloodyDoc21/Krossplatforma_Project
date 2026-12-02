@@ -23,6 +23,8 @@ struct Expense
 };
 
 QString formatAmount(qint64 kopecks);
+QString expenseDataDirectory();
+QString defaultHistoryPath();
 
 class ExpenseTracker : public QAbstractListModel
 {
@@ -39,6 +41,8 @@ public:
     bool setData(const QModelIndex &index, const QVariant &value, int role) override;
     bool removeRows(int row, int count, const QModelIndex &parent = {}) override;
     bool clearExpenses();
+    bool exportJson(const QString &path);
+    bool importJson(const QString &path);
     bool updateExpense(const QModelIndex &index, const QString &amount,
                        const QString &title, const QString &category,
                        const QString &note, const QDate &date);
@@ -65,6 +69,9 @@ private:
     bool prepareHistory(QLockFile &lock);
     bool checkUnchanged(const QPersistentModelIndex &guard);
     void replaceHistory(QList<Expense> expenses, qint64 total);
+    bool readJson(const QString &path, QList<Expense> &entries, qint64 &total);
+    QByteArray serialize(const QList<Expense> &expenses) const;
+    bool writeJson(const QString &path, const QList<Expense> &expenses);
     bool saveHistory(const QList<Expense> &expenses);
     bool removeRange(int row, int count, bool reset);
 

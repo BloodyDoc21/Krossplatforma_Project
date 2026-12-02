@@ -12,6 +12,7 @@ int main(int argc, char *argv[])
         return runConsole(argc, argv);
 
     QApplication app(argc, argv);
+    app.setApplicationName("ExpenseTracker");
     ExpenseWindow window;
     window.show();
     return app.exec();

@@ -7,9 +7,10 @@
 int runConsole(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
+    app.setApplicationName("ExpenseTracker");
     QTextStream input(stdin);
     QTextStream output(stdout);
-    ExpenseTracker tracker(QStringLiteral("history.txt"));
+    ExpenseTracker tracker(defaultHistoryPath());
 
     QObject::connect(&tracker, &ExpenseTracker::expenseAdded, &app,
                      [&output](const Expense &expense) {

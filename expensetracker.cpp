@@ -1,6 +1,9 @@
 #include "expensetracker.h"
 
 #include <QFile>
+#include <QFileInfo>
+#include <QDir>
+#include <QStandardPaths>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -10,6 +13,21 @@
 
 #include <limits>
 #include <utility>
+
+QString expenseDataDirectory()
+{
+    const auto overridePath = qEnvironmentVariable("EXPENSE_TRACKER_DATA_DIR");
+    const auto directory = overridePath.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        : QDir(overridePath).absolutePath();
+    QDir().mkpath(directory);
+    return directory;
+}
+
+QString defaultHistoryPath()
+{
+    return QDir(expenseDataDirectory()).filePath("history.json");
+}
 
 QString formatAmount(qint64 kopecks)
 {
@@ -35,25 +53,34 @@ qint64 ExpenseTracker::total() const
 void ExpenseTracker::loadHistory()
 {
     historyLoaded_ = false;
-    QFile file(historyPath_);
-    if (!file.exists()) {
-        historyLoaded_ = true;
-        replaceHistory({}, 0);
+    QList<Expense> loaded;
+    qint64 total = 0;
+    QString input = historyPath_;
+    if (!QFile::exists(input) && historyPath_.endsWith("/history.json")
+        && QFile::exists("history.txt"))
+        input = QFileInfo("history.txt").absoluteFilePath();
+    if (QFile::exists(input) && !readJson(input, loaded, total))
         return;
-    }
+    if (input != historyPath_ && !writeJson(historyPath_, loaded))
+        return;
+    historyLoaded_ = true;
+    replaceHistory(std::move(loaded), total);
+}
+
+bool ExpenseTracker::readJson(const QString &path, QList<Expense> &loaded, qint64 &total)
+{
+    QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         emit errorOccurred(tr("Не удалось открыть историю: %1").arg(file.errorString()));
-        return;
+        return false;
     }
 
     const auto document = QJsonDocument::fromJson(file.readAll());
     if (!document.isArray()) {
         emit errorOccurred(tr("История расходов повреждена."));
-        return;
+        return false;
     }
 
-    QList<Expense> loaded;
-    qint64 total = 0;
     for (const auto entry : document.array()) {
         const auto object = entry.toObject();
         const auto kopecks = object.value("kopecks").toInteger();
@@ -61,20 +88,19 @@ void ExpenseTracker::loadHistory()
         if (kopecks <= 0 || title.trimmed().isEmpty()
             || kopecks > std::numeric_limits<qint64>::max() - total) {
             emit errorOccurred(tr("История содержит некорректный расход."));
-            return;
+            return false;
         }
         const QString dateText = object.value("date").toString();
         const auto date = QDate::fromString(dateText, Qt::ISODate);
         if (!dateText.isEmpty() && !date.isValid()) {
             emit errorOccurred(tr("История содержит некорректную дату расхода."));
-            return;
+            return false;
         }
         loaded.append({kopecks, title, object.value("category").toString(),
                        object.value("note").toString(), date});
         total += kopecks;
     }
-    historyLoaded_ = true;
-    replaceHistory(std::move(loaded), total);
+    return true;
 }
 
 void ExpenseTracker::replaceHistory(QList<Expense> expenses, qint64 total)
@@ -156,7 +182,7 @@ void ExpenseTracker::addExpense(const QString &amount, const QString &title,
     emit expenseAdded(expense);
 }
 
-bool ExpenseTracker::saveHistory(const QList<Expense> &expenses)
+QByteArray ExpenseTracker::serialize(const QList<Expense> &expenses) const
 {
     QJsonArray entries;
     for (const auto &expense : expenses) {
@@ -167,14 +193,47 @@ bool ExpenseTracker::saveHistory(const QList<Expense> &expenses)
         entries.append(entry);
     }
 
-    QSaveFile file(historyPath_);
+    return QJsonDocument(entries).toJson();
+}
+
+bool ExpenseTracker::writeJson(const QString &path, const QList<Expense> &expenses)
+{
+    QSaveFile file(path);
     if (file.open(QIODevice::WriteOnly)) {
-        const auto data = QJsonDocument(entries).toJson();
+        const auto data = serialize(expenses);
         if (file.write(data) == data.size() && file.commit())
             return true;
     }
     emit errorOccurred(tr("Не удалось записать историю: %1").arg(file.errorString()));
     return false;
+}
+
+bool ExpenseTracker::saveHistory(const QList<Expense> &expenses)
+{
+    return writeJson(historyPath_, expenses);
+}
+
+bool ExpenseTracker::exportJson(const QString &path)
+{
+    if (QFileInfo(path).absoluteFilePath() == QFileInfo(historyPath_).absoluteFilePath()) {
+        emit errorOccurred(tr("Выберите отдельный файл для экспорта."));
+        return false;
+    }
+    QLockFile lock(historyPath_ + ".lock");
+    return prepareHistory(lock) && writeJson(path, expenses_);
+}
+
+bool ExpenseTracker::importJson(const QString &path)
+{
+    QList<Expense> loaded;
+    qint64 total = 0;
+    if (!readJson(path, loaded, total))
+        return false;
+    QLockFile lock(historyPath_ + ".lock");
+    if (!prepareHistory(lock) || !saveHistory(loaded))
+        return false;
+    replaceHistory(std::move(loaded), total);
+    return true;
 }
 
 void ExpenseTracker::showExpenses()
