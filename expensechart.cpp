@@ -5,6 +5,7 @@
 #include <QVariantAnimation>
 
 #include <algorithm>
+#include <utility>
 
 ExpenseChart::ExpenseChart(ExpenseTracker *model, QWidget *parent)
     : QWidget(parent), model_(model), animation_(new QVariantAnimation(this))
@@ -23,21 +24,56 @@ ExpenseChart::ExpenseChart(ExpenseTracker *model, QWidget *parent)
     connect(model_, &ExpenseTracker::rowsRemoved, this, [this] { refresh(true); });
     connect(model_, &ExpenseTracker::modelReset, this, [this] { refresh(true); });
     connect(model_, &ExpenseTracker::dataChanged, this, [this] { refresh(false); });
+    worker_ = new QObject;
+    worker_->moveToThread(&thread_);
+    connect(&thread_, &QThread::finished, worker_, &QObject::deleteLater);
+    thread_.start();
     refresh(false);
 }
 
-// Суммируем сохранённые расходы по категориям, сохраняя копейки целыми.
+ExpenseChart::~ExpenseChart()
+{
+    thread_.quit();
+    thread_.wait();
+}
+
+// Рабочий поток получает копию списка. Модель и виджет остаются в GUI.
 void ExpenseChart::refresh(bool animate)
 {
-    QMap<QString, qint64> totals;
-    for (const auto &expense : model_->expenses())
-        totals[expense.category.isEmpty() ? tr("Без категории") : expense.category] += expense.kopecks;
-    bars_.clear();
-    for (auto it = totals.cbegin(); it != totals.cend(); ++it)
-        bars_.append({it.key(), it.value()});
-    std::sort(bars_.begin(), bars_.end(), [](const auto &a, const auto &b) {
-        return a.second > b.second;
-    });
+    if (running_) {
+        pending_ = true;
+        pendingAnimation_ |= animate;
+        return;
+    }
+    running_ = true;
+    const auto snapshot = model_->expenses();
+    const auto unnamed = tr("Без категории");
+    QMetaObject::invokeMethod(worker_, [this, snapshot, unnamed, animate] {
+        QMap<QString, qint64> totals;
+        for (const auto &expense : snapshot)
+            totals[expense.category.isEmpty() ? unnamed : expense.category] += expense.kopecks;
+        Bars bars;
+        for (auto it = totals.cbegin(); it != totals.cend(); ++it)
+            bars.append({it.key(), it.value()});
+        std::stable_sort(bars.begin(), bars.end(), [](const auto &a, const auto &b) {
+            return a.second > b.second;
+        });
+        QMetaObject::invokeMethod(this, [this, bars = std::move(bars), animate] () mutable {
+            running_ = false;
+            if (pending_) {
+                pending_ = false;
+                const bool shouldAnimate = std::exchange(pendingAnimation_, false);
+                refresh(shouldAnimate || animate);
+            } else {
+                showBars(std::move(bars), animate);
+            }
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void ExpenseChart::showBars(Bars bars, bool animate)
+{
+    bars_ = std::move(bars);
     animation_->stop();
     progress_ = animate ? 0 : 1;
     if (animate)
