@@ -2,6 +2,7 @@
 #include "expensewindow.h"
 #include "expensetracker.h"
 #include "peersdialog.h"
+#include "ratesdialog.h"
 
 #include <QAction>
 #include <QApplication>
@@ -385,6 +386,9 @@ void ExpenseWindow::setupActions()
     auto *peers = tools->addAction(tr("Другой трекер в локальной сети…"));
     peers->setObjectName(QStringLiteral("expensePeersAction"));
     connect(peers, &QAction::triggered, this, [this] { showExpensePeers(this); });
+    auto *rates = tools->addAction(tr("Курсы валют…"));
+    rates->setObjectName(QStringLiteral("expenseRatesAction"));
+    connect(rates, &QAction::triggered, this, [this] { showExpenseRates(this); });
 
     auto *remove = expenses->addAction(QIcon(QStringLiteral(":/assets/delete.svg")),
                                        tr("Удалить выбранный расход…"));

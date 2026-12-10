@@ -9,3 +9,5 @@ HEADERS += expensechart.h
 RESOURCES += assets.qrc
 SOURCES += peersdialog.cpp
 HEADERS += peersdialog.h
+SOURCES += ratesdialog.cpp
+HEADERS += ratesdialog.h
