@@ -1,6 +1,7 @@
 #include "expensechart.h"
 #include "expensewindow.h"
 #include "expensetracker.h"
+#include "peersdialog.h"
 
 #include <QAction>
 #include <QApplication>
@@ -32,9 +33,55 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QSet>
+#include <QSignalBlocker>
+#include <QSortFilterProxyModel>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QVBoxLayout>
+
+namespace {
+
+// Фильтр изменяет только представление, а не сохранённую историю расходов.
+class HistoryFilter final : public QSortFilterProxyModel
+{
+public:
+    using QSortFilterProxyModel::QSortFilterProxyModel;
+
+    void setCriteria(const QString &query, const QVariant &category)
+    {
+        m_query = query.trimmed();
+        m_category = category;
+        invalidateFilter();
+    }
+
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex &parent) const override
+    {
+        if (parent.isValid())
+            return false;
+        const auto *tracker = qobject_cast<const ExpenseTracker *>(sourceModel());
+        if (!tracker || row < 0 || row >= tracker->expenses().size())
+            return false;
+        const auto &entry = tracker->expenses().at(row);
+        if (m_category.isValid() && entry.category != m_category.toString())
+            return false;
+        if (m_query.isEmpty())
+            return true;
+        const auto includes = [this](const QString &field) {
+            return field.contains(m_query, Qt::CaseInsensitive);
+        };
+        return includes(entry.title) || includes(entry.category) || includes(entry.note)
+            || includes(entry.date.toString(Qt::ISODate))
+            || includes(entry.date.toString(QStringLiteral("dd.MM.yyyy")));
+    }
+
+private:
+    QString m_query;
+    QVariant m_category;
+};
+
+} // namespace
 
 ExpenseWindow::ExpenseWindow(QWidget *parent)
     : QMainWindow(parent),
@@ -50,7 +97,7 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     panels_->addWidget(createExpenseForm(central));
     panels_->addWidget(createHistoryPanel(central), 1);
     setCentralWidget(central);
-    auto *chart = new QDockWidget(tr("Расходы по категориям"), this);
+    auto *chart = new QDockWidget(tr("Все расходы по категориям"), this);
     chart->setFeatures(QDockWidget::NoDockWidgetFeatures);
     chart->setWidget(new ExpenseChart(tracker_, chart));
     addDockWidget(Qt::BottomDockWidgetArea, chart);
@@ -89,10 +136,14 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
         notify(tr("Удалено"));
     });
 
-    connect(tracker_, &ExpenseTracker::rowsInserted, this, &ExpenseWindow::updateSummary);
-    connect(tracker_, &ExpenseTracker::rowsRemoved, this, &ExpenseWindow::updateSummary);
-    connect(tracker_, &ExpenseTracker::modelReset, this, &ExpenseWindow::updateSummary);
-    connect(tracker_, &ExpenseTracker::dataChanged, this, &ExpenseWindow::updateSummary);
+    const auto refreshHistory = [this] {
+        updateHistoryCategories();
+        updateSummary();
+    };
+    connect(tracker_, &ExpenseTracker::rowsInserted, this, refreshHistory);
+    connect(tracker_, &ExpenseTracker::rowsRemoved, this, refreshHistory);
+    connect(tracker_, &ExpenseTracker::modelReset, this, refreshHistory);
+    connect(tracker_, &ExpenseTracker::dataChanged, this, refreshHistory);
     connect(tracker_, &ExpenseTracker::errorOccurred, this, [this](const QString &error) {
         statusBar()->showMessage(error);
     });
@@ -107,7 +158,7 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     restoreGeometry(settings.value("window/geometry").toByteArray());
     statusBar()->showMessage(tr("Готово"));
     tracker_->loadHistory();
-    updateSummary();
+    refreshHistory();
     title_->setFocus();
 }
 
@@ -193,9 +244,24 @@ QWidget *ExpenseWindow::createHistoryPanel(QWidget *parent)
 {
     auto *group = new QGroupBox(tr("История расходов"), parent);
     auto *layout = new QVBoxLayout(group);
+    auto *filters = new QHBoxLayout;
+    historySearch_ = new QLineEdit(group);
+    historySearch_->setObjectName(QStringLiteral("historySearch"));
+    historySearch_->setAccessibleName(tr("Поиск по истории"));
+    historySearch_->setPlaceholderText(tr("Поиск по истории"));
+    historySearch_->setClearButtonEnabled(true);
+    historyCategory_ = new QComboBox(group);
+    historyCategory_->setObjectName(QStringLiteral("historyCategory"));
+    historyCategory_->setAccessibleName(tr("Категория истории"));
+    filters->addWidget(historySearch_, 1);
+    filters->addWidget(historyCategory_);
+    layout->addLayout(filters);
+    auto *proxy = new HistoryFilter(group);
+    proxy->setSourceModel(tracker_);
+    historyFilter_ = proxy;
     list_ = new QListView(group);
     list_->setObjectName(QStringLiteral("expenses"));
-    list_->setModel(tracker_);
+    list_->setModel(proxy);
     list_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     connect(list_, &QListView::doubleClicked, this, [this] { showExpenseDialog(true); });
     layout->addWidget(list_, 1);
@@ -203,7 +269,39 @@ QWidget *ExpenseWindow::createHistoryPanel(QWidget *parent)
     summary_ = new QLabel(group);
     summary_->setObjectName(QStringLiteral("historySummary"));
     layout->addWidget(summary_);
+    const auto refresh = [this, proxy] {
+        proxy->setCriteria(historySearch_->text(), historyCategory_->currentData());
+        updateSummary();
+    };
+    connect(historySearch_, &QLineEdit::textChanged, this, refresh);
+    connect(historyCategory_, qOverload<int>(&QComboBox::currentIndexChanged), this, refresh);
     return group;
+}
+
+// Пользовательские категории тоже доступны для фильтра; выбор сохраняется при правках.
+void ExpenseWindow::updateHistoryCategories()
+{
+    const QVariant previous = historyCategory_->currentData();
+    QSet<QString> categories;
+    for (const auto &expense : tracker_->expenses())
+        categories.insert(expense.category);
+    QStringList names = categories.values();
+    names.sort(Qt::CaseInsensitive);
+    const QSignalBlocker blocked(historyCategory_);
+    historyCategory_->clear();
+    historyCategory_->addItem(tr("Все категории"));
+    for (const auto &name : names)
+        historyCategory_->addItem(name.isEmpty() ? tr("Без категории") : name, name);
+    const auto next = previous.isValid() ? historyCategory_->findData(previous) : 0;
+    historyCategory_->setCurrentIndex(qMax(0, next));
+    static_cast<HistoryFilter *>(historyFilter_)->setCriteria(
+        historySearch_->text(), historyCategory_->currentData());
+}
+
+QModelIndex ExpenseWindow::selectedExpense() const
+{
+    const auto selected = list_->selectionModel()->selectedIndexes();
+    return selected.isEmpty() ? QModelIndex{} : historyFilter_->mapToSource(selected.first());
 }
 
 void ExpenseWindow::setupActions()
@@ -283,11 +381,22 @@ void ExpenseWindow::setupActions()
     quit->setShortcut(QKeySequence::Quit);
     connect(quit, &QAction::triggered, this, &QWidget::close);
 
+    auto *tools = menuBar()->addMenu(tr("Инструменты"));
+    auto *peers = tools->addAction(tr("Другой трекер в локальной сети…"));
+    peers->setObjectName(QStringLiteral("expensePeersAction"));
+    connect(peers, &QAction::triggered, this, [this] { showExpensePeers(this); });
+
     auto *remove = expenses->addAction(QIcon(QStringLiteral(":/assets/delete.svg")),
                                        tr("Удалить выбранный расход…"));
     remove->setObjectName(QStringLiteral("removeExpenseAction"));
     remove->setShortcut(QKeySequence(QStringLiteral("Ctrl+D")));
     auto *edit = expenses->addAction(tr("Редактировать выбранный расход…"));
+    auto *find = expenses->addAction(tr("Поиск по истории"));
+    find->setShortcut(QKeySequence::Find);
+    connect(find, &QAction::triggered, historySearch_, [this] {
+        historySearch_->setFocus();
+        historySearch_->selectAll();
+    });
     connect(edit, &QAction::triggered, this, [this] { showExpenseDialog(true); });
     connect(remove, &QAction::triggered, this, &ExpenseWindow::removeSelectedExpense);
     const auto updateRemove = [this, remove, edit] {
@@ -327,10 +436,10 @@ void ExpenseWindow::setupActions()
 
 void ExpenseWindow::showExpenseDialog(bool editing)
 {
-    const auto selection = list_->selectionModel()->selectedIndexes();
-    if (editing && selection.isEmpty())
+    const auto source = selectedExpense();
+    if (editing && !source.isValid())
         return;
-    const QPersistentModelIndex selected(editing ? selection.first() : QModelIndex{});
+    const QPersistentModelIndex selected(editing ? source : QModelIndex{});
     const Expense initial = editing ? tracker_->expenses().at(selected.row())
                                     : Expense{0, {}, {}, {}, QDate::currentDate()};
     QDialog dialog(this);
@@ -383,11 +492,9 @@ void ExpenseWindow::showExpenseDialog(bool editing)
 
 void ExpenseWindow::removeSelectedExpense()
 {
-    const auto selection = list_->selectionModel()->selectedIndexes();
-    if (selection.isEmpty())
+    const QPersistentModelIndex selected(selectedExpense());
+    if (!selected.isValid())
         return;
-
-    const QPersistentModelIndex selected(selection.first());
     const auto answer = QMessageBox::question(this, tr("Удаление расхода"),
                                               tr("Удалить выбранный расход?"),
                                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
@@ -422,6 +529,18 @@ void ExpenseWindow::resetForm()
 
 void ExpenseWindow::updateSummary()
 {
-    summary_->setText(tr("Записей: %1  ·  Итого: %2")
-                          .arg(tracker_->rowCount()).arg(formatAmount(tracker_->total())));
+    const int shown = historyFilter_->rowCount();
+    if (shown == tracker_->rowCount()) {
+        summary_->setText(tr("Записей: %1  ·  Итого: %2")
+                              .arg(shown).arg(formatAmount(tracker_->total())));
+        return;
+    }
+    qint64 subtotal = 0;
+    for (int row = 0; row < shown; ++row) {
+        const auto source = historyFilter_->mapToSource(historyFilter_->index(row, 0));
+        if (source.isValid())
+            subtotal += tracker_->expenses().at(source.row()).kopecks;
+    }
+    summary_->setText(tr("Показано: %1 из %2  ·  По фильтру: %3")
+                          .arg(shown).arg(tracker_->rowCount()).arg(formatAmount(subtotal)));
 }

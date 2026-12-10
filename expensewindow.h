@@ -9,8 +9,10 @@ class QDateEdit;
 class QLabel;
 class QLineEdit;
 class QListView;
+class QModelIndex;
 class QPlainTextEdit;
 class QResizeEvent;
+class QSortFilterProxyModel;
 
 class ExpenseWindow : public QMainWindow
 {
@@ -33,6 +35,8 @@ private:
     void submitExpense();
     void resetForm();
     void updateSummary();
+    void updateHistoryCategories();
+    QModelIndex selectedExpense() const;
 
     ExpenseTracker *tracker_;
     QBoxLayout *panels_ = nullptr;
@@ -43,4 +47,7 @@ private:
     QPlainTextEdit *note_;
     QListView *list_;
     QLabel *summary_;
+    QLineEdit *historySearch_ = nullptr;
+    QComboBox *historyCategory_ = nullptr;
+    QSortFilterProxyModel *historyFilter_ = nullptr;
 };

@@ -1,4 +1,4 @@
-QT = core gui widgets sql
+QT = core gui widgets sql network
 CONFIG += console c++17 warn_on
 CONFIG -= app_bundle
 TARGET = ExpenseTracker
@@ -7,3 +7,5 @@ HEADERS += expensetracker.h expensewindow.h
 SOURCES += expensechart.cpp
 HEADERS += expensechart.h
 RESOURCES += assets.qrc
+SOURCES += peersdialog.cpp
+HEADERS += peersdialog.h
