@@ -28,7 +28,14 @@
 
 ## Сборка и запуск
 
-Требуются Qt 6, компилятор с поддержкой C++17 и драйвер Qt SQL `QSQLITE`. В Qt Creator откройте `ExpenseTracker.pro`, выберите настольный комплект Qt и запустите проект. Для сборки в терминале создайте отдельный каталог `build`, выполните в нём `qmake ../ExpenseTracker.pro`, затем `mingw32-make` (Windows) или `make` (Linux).
+Требуются Qt 6.3 или новее, CMake 3.21, C++17 и драйвер Qt SQL `QSQLITE`. В Qt Creator откройте `CMakeLists.txt` и выберите настольный комплект Qt. В терминале:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/путь/к/Qt
+cmake --build build --config Release
+```
+
+`ExpenseTracker.pro` остаётся для сборки через qmake. Команды для упаковки Linux и Windows находятся в [deploy/README.md](deploy/README.md). Linux-комплект запущен после переноса в другой каталог; сценарий Windows подготовлен, но в Windows не запускался.
 
 Программа также поддерживает консольный режим `ExpenseTracker --console`. Доступны команды `add <сумма> <название>`, `list`, `total` и `exit`.
 
@@ -63,3 +70,4 @@
 | `lab-13` | Асинхронный справочник курсов с локальным кэшем |
 | `lab-14` | Импорт и экспорт XML в дополнение к JSON, проверка файла в фоне |
 | `lab-15` | Валидация расходов и локальный журнал без содержимого записей |
+| `lab-16` | Сборка CMake и сценарии упаковки под Linux и Windows |
