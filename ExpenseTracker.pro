@@ -15,3 +15,5 @@ SOURCES += expensexml.cpp
 HEADERS += expensexml.h
 SOURCES += expensediagnostics.cpp
 HEADERS += expensediagnostics.h expenseaudit.h
+SOURCES += expenseplatform.cpp
+HEADERS += expenseplatform.h

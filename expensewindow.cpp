@@ -5,6 +5,7 @@
 #include "ratesdialog.h"
 #include "expensexml.h"
 #include "expensediagnostics.h"
+#include "expenseplatform.h"
 
 #include <QAction>
 #include <QApplication>
@@ -110,6 +111,7 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     chart->setWidget(new ExpenseChart(tracker_, chart));
     addDockWidget(Qt::BottomDockWidgetArea, chart);
     setupActions();
+    enableExpensePlatform(this);
 
     auto *notice = new QLabel(this);
     notice->setAccessibleName(tr("Уведомления"));
@@ -403,6 +405,7 @@ void ExpenseWindow::setupActions()
     connect(quit, &QAction::triggered, this, &QWidget::close);
 
     auto *tools = menuBar()->addMenu(tr("Инструменты"));
+    tools->setObjectName(QStringLiteral("expenseToolsMenu"));
     auto *peers = tools->addAction(tr("Другой трекер в локальной сети…"));
     peers->setObjectName(QStringLiteral("expensePeersAction"));
     connect(peers, &QAction::triggered, this, [this] { showExpensePeers(this); });
