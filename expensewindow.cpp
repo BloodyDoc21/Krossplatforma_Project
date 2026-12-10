@@ -3,6 +3,7 @@
 #include "expensetracker.h"
 #include "peersdialog.h"
 #include "ratesdialog.h"
+#include "expensexml.h"
 
 #include <QAction>
 #include <QApplication>
@@ -32,6 +33,7 @@
 #include <QMessageBox>
 #include <QPersistentModelIndex>
 #include <QPlainTextEdit>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QSet>
@@ -39,7 +41,10 @@
 #include <QSortFilterProxyModel>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QThread>
 #include <QVBoxLayout>
+#include <memory>
+#include <utility>
 
 namespace {
 
@@ -356,22 +361,34 @@ void ExpenseWindow::setupActions()
     save->setObjectName(QStringLiteral("saveExpenseAction"));
     save->setShortcut(QKeySequence::Save);
     connect(save, &QAction::triggered, this, &ExpenseWindow::submitExpense);
-    auto *exportAction = file->addAction(tr("Экспорт в JSON…"));
+    auto *exportAction = file->addAction(tr("Экспорт истории…"));
     connect(exportAction, &QAction::triggered, this, [this] {
+        const auto jsonFilter = tr("JSON (*.json)");
+        const auto xmlFilter = tr("XML (*.xml)");
+        QString selectedFilter;
         auto path = QFileDialog::getSaveFileName(this, tr("Экспорт расходов"),
-            QStringLiteral("expenses.json"), tr("JSON (*.json)"));
-        if (!path.isEmpty()) {
-            if (!path.endsWith(".json", Qt::CaseInsensitive))
-                path += ".json";
-            if (tracker_->exportJson(path))
-                statusBar()->showMessage(tr("JSON сохранён."), 4000);
-        }
+            QStringLiteral("expenses"), jsonFilter + ";;" + xmlFilter, &selectedFilter);
+        if (path.isEmpty())
+            return;
+        const bool xml = !path.endsWith(".json", Qt::CaseInsensitive)
+            && (path.endsWith(".xml", Qt::CaseInsensitive) || selectedFilter == xmlFilter);
+        const auto extension = xml ? QStringLiteral(".xml") : QStringLiteral(".json");
+        if (!path.endsWith(extension, Qt::CaseInsensitive))
+            path += extension;
+        if (xml ? tracker_->exportXml(path) : tracker_->exportJson(path))
+            statusBar()->showMessage(tr("История экспортирована."), 4000);
     });
-    auto *importAction = file->addAction(tr("Импорт из JSON…"));
+    auto *importAction = file->addAction(tr("Импорт истории…"));
     connect(importAction, &QAction::triggered, this, [this] {
         const auto path = QFileDialog::getOpenFileName(this, tr("Импорт расходов"),
-            {}, tr("История (*.json *.txt)"));
-        if (!path.isEmpty() && QMessageBox::question(this, tr("Импорт"),
+            {}, tr("История (*.json *.xml *.txt)"));
+        if (path.isEmpty())
+            return;
+        if (path.endsWith(".xml", Qt::CaseInsensitive)) {
+            startXmlImport(path);
+            return;
+        }
+        if (QMessageBox::question(this, tr("Импорт"),
                 tr("Заменить текущую историю содержимым файла?"),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes
                 && tracker_->importJson(path))
@@ -529,6 +546,39 @@ void ExpenseWindow::resetForm()
     category_->setCurrentIndex(0);
     note_->clear();
     title_->setFocus();
+}
+
+// Разбор большого файла не блокирует окно и не меняет БД до подтверждения.
+void ExpenseWindow::startXmlImport(const QString &path)
+{
+    struct Result { QList<Expense> rows; qint64 total = 0; QString error; bool ok = false; };
+    const auto result = std::make_shared<Result>();
+    const auto confirmedHistory = tracker_->expenses();
+    auto *progress = new QProgressDialog(tr("Проверяю файл XML…"), QString(), 0, 0, this);
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    auto *thread = QThread::create([path, result] {
+        result->ok = readExpenseXml(path, result->rows, result->total, result->error);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    connect(thread, &QThread::finished, this, [this, progress, result, confirmedHistory] {
+        progress->hide();
+        progress->deleteLater();
+        if (!result->ok) {
+            QMessageBox::warning(this, tr("Не удалось импортировать XML"), result->error);
+            return;
+        }
+        const auto answer = QMessageBox::question(this, tr("Импорт XML"),
+            tr("В файле записей: %1. Заменить ими всю сохранённую историю?")
+                .arg(result->rows.size()),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (answer == QMessageBox::Yes
+            && tracker_->replaceFromXml(std::move(result->rows), result->total, confirmedHistory))
+            statusBar()->showMessage(tr("История импортирована."), 4000);
+    });
+    progress->show();
+    thread->start();
 }
 
 void ExpenseWindow::updateSummary()

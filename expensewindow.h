@@ -34,6 +34,7 @@ private:
     void clearHistory();
     void submitExpense();
     void resetForm();
+    void startXmlImport(const QString &path);
     void updateSummary();
     void updateHistoryCategories();
     QModelIndex selectedExpense() const;

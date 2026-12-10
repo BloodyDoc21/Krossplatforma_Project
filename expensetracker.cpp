@@ -1,4 +1,5 @@
 #include "expensetracker.h"
+#include "expensexml.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -350,6 +351,46 @@ bool ExpenseTracker::importJson(const QString &path)
     if (!prepareHistory(lock) || !saveHistory(loaded))
         return false;
     replaceHistory(std::move(loaded), total);
+    return true;
+}
+
+bool ExpenseTracker::exportXml(const QString &path)
+{
+    const QFileInfo target(path), database(historyPath_);
+    const auto canonicalTarget = target.canonicalFilePath();
+    const auto canonicalDatabase = database.canonicalFilePath();
+    if (path.isEmpty() || target.absoluteFilePath() == database.absoluteFilePath()
+        || (!canonicalTarget.isEmpty() && canonicalTarget == canonicalDatabase)) {
+        emit errorOccurred(tr("Выберите отдельный XML-файл, не базу расходов."));
+        return false;
+    }
+
+    QLockFile lock(historyPath_ + ".lock");
+    if (!prepareHistory(lock))
+        return false;
+    QString error;
+    if (!writeExpenseXml(path, expenses_, error)) {
+        emit errorOccurred(error);
+        return false;
+    }
+    return true;
+}
+
+bool ExpenseTracker::replaceFromXml(QList<Expense> entries, qint64 total,
+                                    const QList<Expense> &confirmedHistory)
+{
+    QLockFile lock(historyPath_ + ".lock");
+    if (!prepareHistory(lock))
+        return false;
+    // Проверяем ту же историю, которую пользователь разрешил заменить.
+    if (expenses_ != confirmedHistory) {
+        emit errorOccurred(tr("История изменилась в другой копии. Запустите импорт заново."));
+        return false;
+    }
+
+    if (!saveHistory(entries))
+        return false;
+    replaceHistory(std::move(entries), total);
     return true;
 }
 

@@ -45,6 +45,8 @@ public:
     bool clearExpenses();
     bool exportJson(const QString &path);
     bool importJson(const QString &path);
+    bool exportXml(const QString &path);
+    bool replaceFromXml(QList<Expense> entries, qint64 total, const QList<Expense> &confirmedHistory);
     bool updateExpense(const QModelIndex &index, const QString &amount,
                        const QString &title, const QString &category,
                        const QString &note, const QDate &date);

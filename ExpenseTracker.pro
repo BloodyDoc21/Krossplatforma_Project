@@ -11,3 +11,5 @@ SOURCES += peersdialog.cpp
 HEADERS += peersdialog.h
 SOURCES += ratesdialog.cpp
 HEADERS += ratesdialog.h
+SOURCES += expensexml.cpp
+HEADERS += expensexml.h
