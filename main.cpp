@@ -1,6 +1,9 @@
 #include "expensewindow.h"
+#include "expensetracker.h"
+#include "expensediagnostics.h"
 
 #include <QApplication>
+#include <QDebug>
 
 #include <cstring>
 
@@ -13,7 +16,12 @@ int main(int argc, char *argv[])
 
     QApplication app(argc, argv);
     app.setApplicationName("ExpenseTracker");
+    QString logError;
+    if (!initExpenseDiagnostics(expenseDataDirectory(), logError))
+        qWarning().noquote() << logError;
     ExpenseWindow window;
     window.show();
-    return app.exec();
+    const auto status = app.exec();
+    shutdownExpenseDiagnostics();
+    return status;
 }

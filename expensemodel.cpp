@@ -1,4 +1,5 @@
 #include "expensetracker.h"
+#include "expenseaudit.h"
 
 #include <QLockFile>
 #include <QPersistentModelIndex>
@@ -52,10 +53,11 @@ bool ExpenseTracker::setData(const QModelIndex &index, const QVariant &value, in
         || index.row() >= rowCount()) {
         return false;
     }
+    ExpenseAudit audit("update");
 
     const QString title = value.toString().trimmed();
-    if (title.isEmpty()) {
-        emit errorOccurred(tr("Введите название расхода."));
+    if (title.isEmpty() || title.size() > MAX_EXPENSE_TITLE) {
+        emit errorOccurred(tr("Введите название расхода допустимой длины."));
         return false;
     }
 
@@ -65,7 +67,7 @@ bool ExpenseTracker::setData(const QModelIndex &index, const QVariant &value, in
         return false;
 
     if (expenses_.at(index.row()).title == title)
-        return true;
+        return audit.result(true);
 
     auto updated = expenses_;
     updated[index.row()].title = title;
@@ -75,7 +77,7 @@ bool ExpenseTracker::setData(const QModelIndex &index, const QVariant &value, in
     expenses_ = std::move(updated);
     lock.unlock();
     emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole});
-    return true;
+    return audit.result(true);
 }
 
 // После успешной записи обновляем ту же строку модели.
@@ -85,6 +87,7 @@ bool ExpenseTracker::updateExpense(const QModelIndex &index, const QString &amou
 {
     if (!index.isValid() || index.model() != this)
         return false;
+    ExpenseAudit audit("update");
     const QPersistentModelIndex guard(index);
     QLockFile lock(historyPath_ + QStringLiteral(".lock"));
     if (!prepareHistory(lock) || !checkUnchanged(guard))
@@ -102,7 +105,7 @@ bool ExpenseTracker::updateExpense(const QModelIndex &index, const QString &amou
     total_ = otherTotal + replacement.kopecks;
     lock.unlock();
     emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole, Qt::ToolTipRole});
-    return true;
+    return audit.result(true);
 }
 
 bool ExpenseTracker::removeRows(int row, int count, const QModelIndex &parent)
@@ -117,6 +120,7 @@ bool ExpenseTracker::clearExpenses()
 
 bool ExpenseTracker::removeRange(int row, int count, bool reset)
 {
+    ExpenseAudit audit(reset ? "clear" : "remove");
     if (row < 0 || count <= 0 || count > rowCount() - row)
         return false;
 
@@ -141,7 +145,7 @@ bool ExpenseTracker::removeRange(int row, int count, bool reset)
         total_ = total;
         endRemoveRows();
     }
-    return true;
+    return audit.result(true);
 }
 
 bool ExpenseTracker::checkUnchanged(const QPersistentModelIndex &guard)

@@ -13,3 +13,5 @@ SOURCES += ratesdialog.cpp
 HEADERS += ratesdialog.h
 SOURCES += expensexml.cpp
 HEADERS += expensexml.h
+SOURCES += expensediagnostics.cpp
+HEADERS += expensediagnostics.h expenseaudit.h

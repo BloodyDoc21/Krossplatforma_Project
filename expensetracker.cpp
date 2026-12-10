@@ -1,5 +1,6 @@
 #include "expensetracker.h"
 #include "expensexml.h"
+#include "expenseaudit.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -117,9 +118,9 @@ qint64 ExpenseTracker::total() const
 
 void ExpenseTracker::loadHistory()
 {
+    ExpenseAudit audit("load");
     QLockFile lock(historyPath_ + ".lock");
-    if (!prepareHistory(lock))
-        return;
+    audit.result(prepareHistory(lock));
 }
 
 bool ExpenseTracker::readDatabase()
@@ -213,14 +214,20 @@ bool ExpenseTracker::prepareHistory(QLockFile &lock)
     return readDatabase();
 }
 
-bool ExpenseTracker::makeExpense(Expense &result, const QString &amount,
-                                 const QString &title, const QString &category,
-                                 const QString &note, const QDate &date, qint64 otherTotal)
+const QRegularExpression &expenseAmountPattern()
 {
     // Храним деньги в целых копейках, чтобы итог не зависел от округления double.
     static const QRegularExpression amountPattern(
         QStringLiteral(R"(^([0-9]+)(?:[.,]([0-9]{1,2}))?$)"));
-    const auto match = amountPattern.match(amount.trimmed());
+    return amountPattern;
+}
+
+bool ExpenseTracker::makeExpense(Expense &result, const QString &amount,
+                                 const QString &title, const QString &category,
+                                 const QString &note, const QDate &date, qint64 otherTotal)
+{
+    Q_ASSERT(otherTotal >= 0);
+    const auto match = expenseAmountPattern().match(amount.trimmed());
     bool valid = false;
     const qint64 rubles = match.captured(1).toLongLong(&valid);
     const qint64 cents = match.captured(2).leftJustified(2, QLatin1Char('0')).toInt();
@@ -232,6 +239,12 @@ bool ExpenseTracker::makeExpense(Expense &result, const QString &amount,
     }
     if (title.trimmed().isEmpty()) {
         emit errorOccurred(tr("Введите название расхода."));
+        return false;
+    }
+    if (title.trimmed().size() > MAX_EXPENSE_TITLE
+        || category.trimmed().size() > MAX_EXPENSE_CATEGORY
+        || note.trimmed().size() > MAX_EXPENSE_NOTE) {
+        emit errorOccurred(tr("Слишком длинное название, категория или комментарий."));
         return false;
     }
 
@@ -249,6 +262,7 @@ void ExpenseTracker::addExpense(const QString &amount, const QString &title,
                                 const QString &category, const QString &note,
                                 const QDate &date)
 {
+    ExpenseAudit audit("add");
     QLockFile lock(historyPath_ + QStringLiteral(".lock"));
     if (!prepareHistory(lock))
         return;
@@ -266,7 +280,9 @@ void ExpenseTracker::addExpense(const QString &amount, const QString &title,
     expenses_ = std::move(updated);
     total_ += expense.kopecks;
     endInsertRows();
+    Q_ASSERT(total_ >= expense.kopecks);
     lock.unlock();
+    audit.success();
     emit expenseAdded(expense);
 }
 
@@ -333,16 +349,18 @@ bool ExpenseTracker::saveHistory(const QList<Expense> &expenses)
 
 bool ExpenseTracker::exportJson(const QString &path)
 {
+    ExpenseAudit audit("export_json");
     if (QFileInfo(path).absoluteFilePath() == QFileInfo(historyPath_).absoluteFilePath()) {
         emit errorOccurred(tr("Выберите отдельный файл для экспорта."));
         return false;
     }
     QLockFile lock(historyPath_ + ".lock");
-    return prepareHistory(lock) && writeJson(path, expenses_);
+    return audit.result(prepareHistory(lock) && writeJson(path, expenses_));
 }
 
 bool ExpenseTracker::importJson(const QString &path)
 {
+    ExpenseAudit audit("import_json");
     QList<Expense> loaded;
     qint64 total = 0;
     if (!readJson(path, loaded, total))
@@ -351,11 +369,13 @@ bool ExpenseTracker::importJson(const QString &path)
     if (!prepareHistory(lock) || !saveHistory(loaded))
         return false;
     replaceHistory(std::move(loaded), total);
+    audit.success();
     return true;
 }
 
 bool ExpenseTracker::exportXml(const QString &path)
 {
+    ExpenseAudit audit("export_xml");
     const QFileInfo target(path), database(historyPath_);
     const auto canonicalTarget = target.canonicalFilePath();
     const auto canonicalDatabase = database.canonicalFilePath();
@@ -373,12 +393,14 @@ bool ExpenseTracker::exportXml(const QString &path)
         emit errorOccurred(error);
         return false;
     }
+    audit.success();
     return true;
 }
 
 bool ExpenseTracker::replaceFromXml(QList<Expense> entries, qint64 total,
                                     const QList<Expense> &confirmedHistory)
 {
+    ExpenseAudit audit("import_xml");
     QLockFile lock(historyPath_ + ".lock");
     if (!prepareHistory(lock))
         return false;
@@ -391,6 +413,7 @@ bool ExpenseTracker::replaceFromXml(QList<Expense> entries, qint64 total,
     if (!saveHistory(entries))
         return false;
     replaceHistory(std::move(entries), total);
+    audit.success();
     return true;
 }
 

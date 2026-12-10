@@ -7,6 +7,7 @@
 #include <QString>
 
 class QLockFile;
+class QRegularExpression;
 
 struct Expense
 {
@@ -26,6 +27,10 @@ struct Expense
 QString formatAmount(qint64 kopecks);
 QString expenseDataDirectory();
 QString defaultHistoryPath();
+const QRegularExpression &expenseAmountPattern();
+inline constexpr qsizetype MAX_EXPENSE_TITLE = 512;
+inline constexpr qsizetype MAX_EXPENSE_CATEGORY = 256;
+inline constexpr qsizetype MAX_EXPENSE_NOTE = 4096;
 
 class ExpenseTracker : public QAbstractListModel
 {

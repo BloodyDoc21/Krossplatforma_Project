@@ -4,6 +4,7 @@
 #include "peersdialog.h"
 #include "ratesdialog.h"
 #include "expensexml.h"
+#include "expensediagnostics.h"
 
 #include <QAction>
 #include <QApplication>
@@ -36,6 +37,7 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QRegularExpressionValidator>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSortFilterProxyModel>
@@ -213,6 +215,7 @@ QWidget *ExpenseWindow::createExpenseForm(QWidget *parent)
     amount_ = new QLineEdit(group);
     amount_->setObjectName(QStringLiteral("expenseAmount"));
     amount_->setPlaceholderText(tr("Например, 350,50"));
+    amount_->setValidator(new QRegularExpressionValidator(expenseAmountPattern(), amount_));
     form->addRow(tr("Сумма, ₽"), amount_);
 
     category_ = new QComboBox(group);
@@ -472,6 +475,7 @@ void ExpenseWindow::showExpenseDialog(bool editing)
     auto *title = new QLineEdit(initial.title);
     auto *amount = new QLineEdit(editing ? formatAmount(initial.kopecks).section(u' ', 0, 0)
                                         : QString{});
+    amount->setValidator(new QRegularExpressionValidator(expenseAmountPattern(), amount));
     auto *category = new QComboBox;
     category->setEditable(true);
     for (int i = 0; i < category_->count(); ++i)
@@ -566,6 +570,7 @@ void ExpenseWindow::startXmlImport(const QString &path)
         progress->hide();
         progress->deleteLater();
         if (!result->ok) {
+            logExpenseAction(QStringLiteral("import_xml"), false);
             QMessageBox::warning(this, tr("Не удалось импортировать XML"), result->error);
             return;
         }

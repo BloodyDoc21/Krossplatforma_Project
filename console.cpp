@@ -1,4 +1,5 @@
 #include "expensetracker.h"
+#include "expensediagnostics.h"
 
 #include <QCoreApplication>
 #include <QRegularExpression>
@@ -10,6 +11,9 @@ int runConsole(int argc, char *argv[])
     app.setApplicationName("ExpenseTracker");
     QTextStream input(stdin);
     QTextStream output(stdout);
+    QString logError;
+    if (!initExpenseDiagnostics(expenseDataDirectory(), logError))
+        output << logError << Qt::endl;
     ExpenseTracker tracker(defaultHistoryPath());
 
     QObject::connect(&tracker, &ExpenseTracker::expenseAdded, &app,
@@ -50,5 +54,6 @@ int runConsole(int argc, char *argv[])
                 tracker.rejectInput(QStringLiteral("Неизвестная команда или неверный формат."));
         }
     }
+    shutdownExpenseDiagnostics();
     return 0;
 }
