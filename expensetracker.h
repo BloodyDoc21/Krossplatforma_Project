@@ -50,8 +50,9 @@ public:
     bool clearExpenses();
     bool exportJson(const QString &path);
     bool importJson(const QString &path);
+    bool importJson(const QString &path, QList<Expense> confirmedHistory);
     bool exportXml(const QString &path);
-    bool replaceFromXml(QList<Expense> entries, qint64 total, const QList<Expense> &confirmedHistory);
+    bool replaceFromXml(QList<Expense> entries, qint64 total, QList<Expense> confirmedHistory);
     bool updateExpense(const QModelIndex &index, const QString &amount,
                        const QString &title, const QString &category,
                        const QString &note, const QDate &date);
@@ -77,6 +78,7 @@ private:
                      const QDate &date, qint64 otherTotal);
     bool prepareHistory(QLockFile &lock);
     bool checkUnchanged(const QPersistentModelIndex &guard);
+    bool checkImportHistory(const QList<Expense> &confirmedHistory);
     void replaceHistory(QList<Expense> expenses, qint64 total);
     bool openDatabase();
     bool readDatabase();

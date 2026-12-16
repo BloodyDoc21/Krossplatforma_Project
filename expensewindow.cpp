@@ -205,6 +205,7 @@ QWidget *ExpenseWindow::createExpenseForm(QWidget *parent)
 
     date_ = new QDateEdit(QDate::currentDate(), group);
     date_->setObjectName(QStringLiteral("expenseDate"));
+    date_->setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31));
     date_->setDisplayFormat(QStringLiteral("dd.MM.yyyy"));
     date_->setCalendarPopup(true);
     form->addRow(tr("Дата"), date_);
@@ -301,8 +302,11 @@ void ExpenseWindow::updateHistoryCategories()
     const QSignalBlocker blocked(historyCategory_);
     historyCategory_->clear();
     historyCategory_->addItem(tr("Все категории"));
-    for (const auto &name : names)
-        historyCategory_->addItem(name.isEmpty() ? tr("Без категории") : name, name);
+    const auto unnamed = tr("Без категории");
+    for (const auto &name : names) {
+        const auto label = name.isEmpty() ? unnamed : name == unnamed ? tr("«%1»").arg(name) : name;
+        historyCategory_->addItem(label, name);
+    }
     const auto next = previous.isValid() ? historyCategory_->findData(previous) : 0;
     historyCategory_->setCurrentIndex(qMax(0, next));
     static_cast<HistoryFilter *>(historyFilter_)->setCriteria(
@@ -393,10 +397,11 @@ void ExpenseWindow::setupActions()
             startXmlImport(path);
             return;
         }
+        const auto confirmedHistory = tracker_->expenses();
         if (QMessageBox::question(this, tr("Импорт"),
                 tr("Заменить текущую историю содержимым файла?"),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes
-                && tracker_->importJson(path))
+                && tracker_->importJson(path, confirmedHistory))
             statusBar()->showMessage(tr("История импортирована."), 4000);
     });
     file->addSeparator();
@@ -472,7 +477,9 @@ void ExpenseWindow::showExpenseDialog(bool editing)
     QDialog dialog(this);
     dialog.setWindowTitle(editing ? tr("Редактировать расход") : tr("Новый расход"));
     auto *form = new QFormLayout(&dialog);
-    auto *date = new QDateEdit(initial.date.isValid() ? initial.date : QDate::currentDate());
+    auto *date = new QDateEdit;
+    date->setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31));
+    date->setDate(initial.date.isValid() ? initial.date : QDate::currentDate());
     date->setCalendarPopup(true);
     date->setDisplayFormat(QStringLiteral("dd.MM.yyyy"));
     auto *title = new QLineEdit(initial.title);

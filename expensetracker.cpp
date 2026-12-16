@@ -20,6 +20,23 @@
 #include <limits>
 #include <utility>
 
+namespace {
+
+bool validExpenseDate(const QDate &date)
+{
+    return date.isValid() && date.year() >= 1 && date.year() <= 9999;
+}
+
+bool separateExportFile(const QString &path, const QString &databasePath)
+{
+    const QFileInfo target(path), database(databasePath);
+    const auto canonicalTarget = target.canonicalFilePath();
+    return !path.isEmpty() && target.absoluteFilePath() != database.absoluteFilePath()
+        && (canonicalTarget.isEmpty() || canonicalTarget != database.canonicalFilePath());
+}
+
+} // namespace
+
 QString expenseDataDirectory()
 {
     const auto overridePath = qEnvironmentVariable("EXPENSE_TRACKER_DATA_DIR");
@@ -96,9 +113,17 @@ bool ExpenseTracker::migrateDatabase()
         return false;
     }
 
-    auto prior = QDir(QFileInfo(historyPath_).absolutePath()).filePath("history.json");
-    if (!QFile::exists(prior))
-        prior = QFileInfo("history.txt").absoluteFilePath();
+    const QDir dataDirectory(QFileInfo(historyPath_).absolutePath());
+    auto prior = dataDirectory.filePath("history.json");
+    if (!QFile::exists(prior)) {
+        prior = dataDirectory.filePath("history.txt");
+        // Preserve the original migration only for the default profile. An
+        // explicitly isolated profile must not pick up a file from the CWD.
+        if (!QFile::exists(prior) && qEnvironmentVariableIsEmpty("EXPENSE_TRACKER_DATA_DIR")
+            && dataDirectory == QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))) {
+            prior = QFileInfo("history.txt").absoluteFilePath();
+        }
+    }
     QList<Expense> entries;
     qint64 total = 0;
     if (QFile::exists(prior) && !readJson(prior, entries, total))
@@ -160,12 +185,17 @@ bool ExpenseTracker::readDatabase()
 bool ExpenseTracker::readJson(const QString &path, QList<Expense> &loaded, qint64 &total)
 {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        emit errorOccurred(tr("Не удалось открыть историю: %1").arg(file.errorString()));
+    if (!QFileInfo(path).isFile() || !file.open(QIODevice::ReadOnly)) {
+        emit errorOccurred(tr("Не удалось открыть файл истории."));
         return false;
     }
 
-    const auto document = QJsonDocument::fromJson(file.readAll());
+    const auto contents = file.readAll();
+    if (file.error() != QFileDevice::NoError) {
+        emit errorOccurred(tr("Не удалось прочитать историю целиком."));
+        return false;
+    }
+    const auto document = QJsonDocument::fromJson(contents);
     if (!document.isArray()) {
         emit errorOccurred(tr("История расходов повреждена."));
         return false;
@@ -175,19 +205,26 @@ bool ExpenseTracker::readJson(const QString &path, QList<Expense> &loaded, qint6
         const auto object = entry.toObject();
         const auto kopecks = object.value("kopecks").toInteger();
         const auto title = object.value("title").toString();
+        const auto category = object.value("category");
+        const auto note = object.value("note");
         if (kopecks <= 0 || title.trimmed().isEmpty()
-            || kopecks > std::numeric_limits<qint64>::max() - total) {
+            || kopecks > std::numeric_limits<qint64>::max() - total
+            || (!category.isUndefined() && !category.isString())
+            || (!note.isUndefined() && !note.isString())) {
             emit errorOccurred(tr("История содержит некорректный расход."));
             return false;
         }
-        const QString dateText = object.value("date").toString();
+        // Old exports omitted the date. If present, its value must be text.
+        const auto dateValue = object.value("date");
+        const QString dateText = dateValue.toString();
         const auto date = QDate::fromString(dateText, Qt::ISODate);
-        if (!dateText.isEmpty() && !date.isValid()) {
+        if ((!dateValue.isUndefined() && !dateValue.isString())
+            || (!dateText.isEmpty()
+                && (!validExpenseDate(date) || date.toString(Qt::ISODate) != dateText))) {
             emit errorOccurred(tr("История содержит некорректную дату расхода."));
             return false;
         }
-        loaded.append({kopecks, title, object.value("category").toString(),
-                       object.value("note").toString(), date});
+        loaded.append({kopecks, title, category.toString(), note.toString(), date});
         total += kopecks;
     }
     return true;
@@ -248,8 +285,8 @@ bool ExpenseTracker::makeExpense(Expense &result, const QString &amount,
         return false;
     }
 
-    if (!date.isValid()) {
-        emit errorOccurred(tr("Укажите дату расхода."));
+    if (!validExpenseDate(date)) {
+        emit errorOccurred(tr("Укажите дату расхода с годом от 1 до 9999."));
         return false;
     }
 
@@ -350,8 +387,8 @@ bool ExpenseTracker::saveHistory(const QList<Expense> &expenses)
 bool ExpenseTracker::exportJson(const QString &path)
 {
     ExpenseAudit audit("export_json");
-    if (QFileInfo(path).absoluteFilePath() == QFileInfo(historyPath_).absoluteFilePath()) {
-        emit errorOccurred(tr("Выберите отдельный файл для экспорта."));
+    if (!separateExportFile(path, historyPath_)) {
+        emit errorOccurred(tr("Выберите отдельный JSON-файл, не базу расходов."));
         return false;
     }
     QLockFile lock(historyPath_ + ".lock");
@@ -360,27 +397,36 @@ bool ExpenseTracker::exportJson(const QString &path)
 
 bool ExpenseTracker::importJson(const QString &path)
 {
+    return importJson(path, expenses_);
+}
+
+bool ExpenseTracker::importJson(const QString &path, QList<Expense> confirmedHistory)
+{
     ExpenseAudit audit("import_json");
     QList<Expense> loaded;
     qint64 total = 0;
     if (!readJson(path, loaded, total))
         return false;
     QLockFile lock(historyPath_ + ".lock");
-    if (!prepareHistory(lock) || !saveHistory(loaded))
+    if (!prepareHistory(lock) || !checkImportHistory(confirmedHistory) || !saveHistory(loaded))
         return false;
     replaceHistory(std::move(loaded), total);
     audit.success();
     return true;
 }
 
+bool ExpenseTracker::checkImportHistory(const QList<Expense> &confirmedHistory)
+{
+    if (expenses_ == confirmedHistory)
+        return true;
+    emit errorOccurred(tr("История изменилась в другой копии. Запустите импорт заново."));
+    return false;
+}
+
 bool ExpenseTracker::exportXml(const QString &path)
 {
     ExpenseAudit audit("export_xml");
-    const QFileInfo target(path), database(historyPath_);
-    const auto canonicalTarget = target.canonicalFilePath();
-    const auto canonicalDatabase = database.canonicalFilePath();
-    if (path.isEmpty() || target.absoluteFilePath() == database.absoluteFilePath()
-        || (!canonicalTarget.isEmpty() && canonicalTarget == canonicalDatabase)) {
+    if (!separateExportFile(path, historyPath_)) {
         emit errorOccurred(tr("Выберите отдельный XML-файл, не базу расходов."));
         return false;
     }
@@ -398,21 +444,28 @@ bool ExpenseTracker::exportXml(const QString &path)
 }
 
 bool ExpenseTracker::replaceFromXml(QList<Expense> entries, qint64 total,
-                                    const QList<Expense> &confirmedHistory)
+                                    QList<Expense> confirmedHistory)
 {
     ExpenseAudit audit("import_xml");
-    QLockFile lock(historyPath_ + ".lock");
-    if (!prepareHistory(lock))
-        return false;
-    // Проверяем ту же историю, которую пользователь разрешил заменить.
-    if (expenses_ != confirmedHistory) {
-        emit errorOccurred(tr("История изменилась в другой копии. Запустите импорт заново."));
+    // Проверяем итог на границе модели, чтобы он всегда совпадал с записями в SQLite.
+    qint64 calculatedTotal = 0;
+    for (const auto &entry : entries) {
+        if (entry.kopecks <= 0 || entry.kopecks > std::numeric_limits<qint64>::max() - calculatedTotal
+            || entry.title.trimmed().isEmpty() || (!entry.date.isNull() && !validExpenseDate(entry.date))) {
+            emit errorOccurred(tr("XML содержит некорректный расход."));
+            return false;
+        }
+        calculatedTotal += entry.kopecks;
+    }
+    if (total != calculatedTotal) {
+        emit errorOccurred(tr("Итог импорта XML не совпадает с суммой расходов."));
         return false;
     }
 
-    if (!saveHistory(entries))
+    QLockFile lock(historyPath_ + ".lock");
+    if (!prepareHistory(lock) || !checkImportHistory(confirmedHistory) || !saveHistory(entries))
         return false;
-    replaceHistory(std::move(entries), total);
+    replaceHistory(std::move(entries), calculatedTotal);
     audit.success();
     return true;
 }
