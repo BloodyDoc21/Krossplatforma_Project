@@ -1,28 +1,43 @@
 # Переносимый дистрибутив ExpenseTracker
 
-Из корня проекта соберите Release:
+Сценарии упаковки берут уже собранный Release и создают **новый** каталог, не перезаписывая существующий. Для переноса архивируйте каталог целиком. Исходники и готовый комплект — разные загрузки: исходники сами по себе не содержат EXE, плагинов и библиотек.
+
+## Linux
+
+Из корня исходников укажите абсолютный путь к комплекту Qt. Подойдут Qt 6.3+ и совместимые с ним компилятор и системные библиотеки.
 
 ```sh
-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/absolute/path/to/Qt/6.x/gcc_64
+qt="/absolute/path/to/Qt/6.x/gcc_64"
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_PREFIX_PATH="$qt"
 cmake --build build-release --config Release --parallel
-bash deploy/linux.sh build-release dist-linux /absolute/path/to/Qt/6.x/gcc_64
+bash deploy/linux.sh build-release dist-linux "$qt"
 ./dist-linux/ExpenseTracker
-printf 'list\ntotal\nexit\n' | ./dist-linux/ExpenseTracker --console
 ```
 
-Сценарий Linux создаёт новый каталог, добавляет используемые библиотеки из выбранного комплекта и плагины XCB, offscreen, SQLite и TLS. Запускать через верхний `ExpenseTracker`; загрузчик использует локальные `lib/` и `plugins/`. Это архивируемый каталог, не AppImage. На целевой Linux нужны совместимые glibc и libstdc++, OpenSSL для соответствующего TLS-бэкенда и системные графические библиотеки X11/XCB (например, libxcb-cursor) для запуска через XCB. Qt SDK на целевой машине не требуется. Для headless-проверки задайте `QT_QPA_PLATFORM=offscreen`. Для новой версии соберите новый каталог, а не переиспользуйте результаты от другого Qt kit.
+Комплект содержит верхний сценарий `ExpenseTracker`, исполняемый файл в `bin/`, локальные библиотеки `lib/` и плагины в `plugins/`. Запускайте **верхний** сценарий: он находит зависимости относительно своей папки. Это переносимый каталог, не AppImage. Qt SDK на целевой машине не требуется, но остаются системные зависимости: совместимые glibc и libstdc++, библиотеки X11/XCB (например, libxcb-cursor) и OpenSSL для соответствующего TLS-бэкенда. Графический запуск требует доступного X11/совместимого сеанса; для headless-тестов есть плагин offscreen.
 
-Альтернативно для AppImage можно использовать официальный для выбранного процесса упаковки `linuxdeploy --appdir AppDir --plugin qt --output appimage` с установленным Qt-плагином, корректным desktop-файлом и сборочной средой совместимой с целевой системой. Приведённый выше сценарий не зависит от linuxdeploy и проверяется как каталог с зависимостями.
+Проверено: перенесённый Linux-комплект запущен с GUI через XCB на Debian 13, Qt 6.8.3; результаты и снимки в [разделе проверки](../docs/screenshots/README.md#linux). Успешный запуск на этой системе не гарантирует совместимость со всеми версиями glibc.
 
-В консоли разработчика для выбранного Windows kit:
+## Windows
+
+В PowerShell настройте окружение выбранного компилятора. Ниже пример для **MinGW с Ninja**. Для MSVC используйте Developer PowerShell и комплект Qt, собранный для MSVC.
 
 ```powershell
-cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:/Qt/6.x/mingw_64
+$qt = 'C:/Qt/6.x/mingw_64'  # замените на путь к установленному комплекту
+$env:PATH = "$qt/bin;$env:PATH"
+cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF "-DCMAKE_PREFIX_PATH=$qt"
 cmake --build build-release --config Release --parallel
-./deploy/windows.ps1 build-release dist-windows C:/Qt/6.x/mingw_64
-./dist-windows/bin/ExpenseTracker.exe
+.\deploy\windows.ps1 build-release dist-windows "$qt"
+.\dist-windows\bin\ExpenseTracker.exe
 ```
 
-Подставьте префикс своего комплекта (MinGW или MSVC) и его компилятор; не смешивайте ABI. Сценарий вызывает `windeployqt`, а также проверяет `qwindows.dll` и `qsqlite.dll`. Локально проверялся Linux, Windows-команда требует фактического прогона на Windows. Для MSVC на целевой машине может потребоваться соответствующий Visual C++ Redistributable. Закрытая установка и режим `--console` не требуют доступа к личным данным: тесты можно запускать с новым `EXPENSE_TRACKER_DATA_DIR`.
+Сценарий вызывает `windeployqt`, упаковывает зависимости и проверяет `qwindows.dll` (графическое окно) и `qsqlite.dll` (база данных). На целевом ПК открывайте `bin/ExpenseTracker.exe` внутри полного дистрибутива. Для сборки MSVC может потребоваться соответствующий Visual C++ Redistributable. Для проверки автономности запускайте готовый комплект из нового каталога без путей Qt SDK в окружении. [Статус нативного запуска Windows](../docs/screenshots/README.md) фиксируется отдельно.
 
-При распространении двоичного архива отдельно проверьте лицензионные обязанности выбранного Qt kit и его зависимостей: документация об упаковке не заменяет сопроводительные лицензии.
+## Контроль перед передачей
+
+1. Скопируйте или распакуйте дистрибутив в другой каталог и запустите оттуда.
+2. Используйте [отдельный каталог данных](../docs/USER_GUIDE.md#6-демонстрация-без-личных-расходов). Добавьте расход, закройте и снова запустите: запись должна остаться в SQLite. Проверьте `Ctrl+O` и, на Windows, вход и выход из трея.
+3. Проверьте `--console`; для него GUI не нужен. При сборке тестов используйте [отдельную конфигурацию CTest](../docs/DEVELOPER_GUIDE.md#автоматические-тесты).
+4. Проверьте, что в архив не попали пользовательская база, журналы, настройки и котировки. При распространении бинарников отдельно проверьте лицензионные обязанности выбранного Qt kit и его зависимостей.
+
+Сборки Windows и Linux различаются, а экспорт истории JSON/XML можно переносить между ними.
