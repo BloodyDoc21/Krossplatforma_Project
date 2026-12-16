@@ -1,4 +1,5 @@
 #include "ratesdialog.h"
+#include "expensetracker.h"
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -19,7 +20,6 @@
 #include <QNetworkRequest>
 #include <QPushButton>
 #include <QSaveFile>
-#include <QStandardPaths>
 #include <QTableWidget>
 #include <QTimeZone>
 #include <QTimer>
@@ -74,7 +74,7 @@ bool parseApi(const QByteArray &v,const QDateTime &now,Rates &rates,QString &err
         error=QObject::tr("В ответе нет допустимого курса RUB или даты публикации.");return false;
     }
     Rates x;
-    x.asOf=QDateTime::fromSecsSinceEpoch(qint64(t),QTimeZone::UTC);
+    x.asOf=QDateTime::fromSecsSinceEpoch(qint64(t),QTimeZone::utc());
     x.fetched=now.toUTC();
     for(const auto &code:Shown){
         const auto value=raw.value(code);
@@ -109,13 +109,25 @@ bool parseCache(const QByteArray &v,const QDateTime &now,Rates &rates,QString &e
     return true;
 }
 bool loadCache(const QString &path,Rates &rates,QString &error){
+    const QFileInfo target(path);
+    if(target.isSymLink()||!target.isFile()){
+        error=QObject::tr("Нет обычного файла кэша.");return false;
+    }
     QFile file(path);
     if(!file.open(QIODevice::ReadOnly)){error=file.errorString();return false;}
     if(file.size()>ResponseCap){error=QObject::tr("Кэш слишком большой.");return false;}
-    return parseCache(file.readAll(),QDateTime::currentDateTimeUtc(),rates,error);
+    const auto bytes=file.read(ResponseCap+1);
+    if(file.error()!=QFileDevice::NoError||bytes.size()>ResponseCap||!file.atEnd()){
+        error=QObject::tr("Не удалось прочитать кэш целиком.");return false;
+    }
+    return parseCache(bytes,QDateTime::currentDateTimeUtc(),rates,error);
 }
 bool saveCache(const QString &path,const Rates &rates,QString &error){
-    if(!QDir().mkpath(QFileInfo(path).absolutePath())){
+    const QFileInfo target(path);
+    if(target.isSymLink()){
+        error=QObject::tr("Файл кэша не должен быть ссылкой.");return false;
+    }
+    if(!QDir().mkpath(target.absolutePath())){
         error=QObject::tr("Не удалось создать каталог приложения.");return false;
     }
     QJsonObject set;
@@ -132,8 +144,7 @@ bool saveCache(const QString &path,const Rates &rates,QString &error){
     return true;
 }
 QString defaultCachePath(){
-    const auto dir=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    return QDir(dir).filePath(QStringLiteral("exchange-rates-v1.json"));
+    return QDir(expenseDataDirectory()).filePath(QStringLiteral("exchange-rates-v1.json"));
 }
 QString stamp(const QDateTime &t){return t.toLocalTime().toString(QStringLiteral("dd.MM.yyyy HH:mm"));}
 QString prettyAge(const QDateTime &t){

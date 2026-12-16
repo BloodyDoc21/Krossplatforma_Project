@@ -48,13 +48,17 @@ void ExpenseChart::refresh(bool animate)
     running_ = true;
     const auto snapshot = model_->expenses();
     const auto unnamed = tr("Без категории");
-    QMetaObject::invokeMethod(worker_, [this, snapshot, unnamed, animate] {
+    const auto explicitName = tr("«%1»").arg(unnamed);
+    QMetaObject::invokeMethod(worker_, [this, snapshot, unnamed, explicitName, animate] {
         QMap<QString, qint64> totals;
         for (const auto &expense : snapshot)
-            totals[expense.category.isEmpty() ? unnamed : expense.category] += expense.kopecks;
+            totals[expense.category] += expense.kopecks;
         Bars bars;
-        for (auto it = totals.cbegin(); it != totals.cend(); ++it)
-            bars.append({it.key(), it.value()});
+        for (auto it = totals.cbegin(); it != totals.cend(); ++it) {
+            const auto &name = it.key();
+            const auto label = name.isEmpty() ? unnamed : name == unnamed ? explicitName : name;
+            bars.append({label, it.value()});
+        }
         std::stable_sort(bars.begin(), bars.end(), [](const auto &a, const auto &b) {
             return a.second > b.second;
         });
