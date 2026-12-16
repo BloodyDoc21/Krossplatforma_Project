@@ -7,7 +7,7 @@
 ### Linux
 
 ```sh
-cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build build-linux --config Release --parallel
 ./build-linux/ExpenseTracker
 ```
@@ -21,7 +21,7 @@ cmake --build build-linux --config Release --parallel
 ```powershell
 $qt = 'C:/Qt/6.x/mingw_64'  # замените на путь к установленному комплекту
 $env:PATH = "$qt/bin;$env:PATH"
-cmake -S . -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$qt"
+cmake -S . -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF "-DCMAKE_PREFIX_PATH=$qt"
 cmake --build build-windows --config Release --parallel
 .\build-windows\ExpenseTracker.exe
 ```
@@ -44,7 +44,7 @@ cmake --build build-windows --config Release --parallel
 | [expenseaudit.h](../expenseaudit.h), [expensediagnostics.cpp](../expensediagnostics.cpp), [expenseplatform.cpp](../expenseplatform.cpp) | Журнал операций без содержимого расходов, системное открытие папки, поддержка трея Windows. |
 | [assets.qrc](../assets.qrc), [assets/](../assets/) | Встроенные иконки и QSS для светлой/тёмной темы. |
 
-См. [диаграммы компонент, хранения и импорта XML](ARCHITECTURE.md).
+См. [диаграммы компонентов, хранения и импорта XML](ARCHITECTURE.md).
 
 ## Автоматические тесты
 
@@ -57,6 +57,13 @@ ctest --test-dir build-tests --build-config Release --output-on-failure
 ```
 
 В Windows для тестов из дерева сборки оставьте `bin` выбранного Qt в PATH. Если Qt не находит плагины своего комплекта, задайте в этой тестовой консоли `$env:QT_PLUGIN_PATH = "$qt/plugins"` (путь должен относиться к тому же комплекту, что и DLL). При проверке готового дистрибутива, наоборот, не подмешивайте пути SDK: тестируйте упакованные DLL и плагины.
+
+Наборы CTest:
+
+- `expense_tracker_core`: создание, редактирование и удаление, сохранение SQLite, валидация суммы и даты, миграция, транзакции и откат, аккуратная обработка JSON/XML, защита от замены изменённой истории.
+- `expense_rate_cache`: чтение и проверки кэша котировок через окно в режиме offscreen, без запроса к внешнему API. Для сценария с символической ссылкой в основном наборе используется POSIX; на Windows он пропускается.
+
+В [workflow GitHub Actions](../.github/workflows/qt-build.yml) настроены сборка и CTest на Windows и Ubuntu. Успешный прогон CI не проверяет визуально нативный трей; для этого нужна ручная проверка.
 
 ## Ручная приёмка
 

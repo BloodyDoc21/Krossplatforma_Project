@@ -23,7 +23,7 @@
 Нужны CMake **3.21+**, компилятор C++17, Qt **6.3+** (Core, Gui, Widgets, Sql, Network) и плагин SQLite **QSQLITE**. В Qt Creator откройте `CMakeLists.txt`, выберите настольный комплект Qt и нажмите **Запустить**. Для командной сборки:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build build --config Release --parallel
 ```
 
@@ -38,4 +38,5 @@ cmake --build build --config Release --parallel
 - [Руководство разработчика](docs/DEVELOPER_GUIDE.md): сборка, устройство проекта, тестирование
 - [Схемы архитектуры и данных](docs/ARCHITECTURE.md)
 - [История тегов проекта](docs/VERSIONS.md)
+- [Сценарий защиты: 6 тезисов и демонстрация](docs/DEFENSE.md)
 - [Дистрибутивы: Linux и Windows](deploy/README.md)
