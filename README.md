@@ -40,5 +40,4 @@ cmake --build build --config Release --parallel
 - [Руководство разработчика](docs/DEVELOPER_GUIDE.md): сборка, устройство проекта, тестирование
 - [Схемы архитектуры и данных](docs/ARCHITECTURE.md)
 - [История тегов проекта](docs/VERSIONS.md)
-- [Сценарий защиты: 6 тезисов и демонстрация](docs/DEFENSE.md)
 - [Дистрибутивы: Linux и Windows](deploy/README.md)
