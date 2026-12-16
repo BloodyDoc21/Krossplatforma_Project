@@ -41,7 +41,7 @@ const char *knownCode(QStringView code)
         "import_csv", "export_csv", "import_xml", "export_xml", "diagnostics"
     };
     for (const char *candidate : codes) {
-        if (code == QLatin1StringView(candidate))
+        if (code == QLatin1String(candidate))
             return candidate;
     }
     return nullptr;

@@ -135,9 +135,9 @@ bool readEntry(QXmlStreamReader &xml, Expense &entry, QString &error)
 {
     const auto attrs = xml.attributes();
     if (attrs.size() != 2 || !plainAttributes(attrs)
-        || !attrs.hasAttribute(u"kopecks") || !attrs.hasAttribute(u"date")
-        || !readKopecks(attrs.value(u"kopecks"), entry.kopecks)
-        || !readDate(attrs.value(u"date"), entry.date)) {
+        || !attrs.hasAttribute(QLatin1String("kopecks")) || !attrs.hasAttribute(QLatin1String("date"))
+        || !readKopecks(attrs.value(QLatin1String("kopecks")), entry.kopecks)
+        || !readDate(attrs.value(QLatin1String("date")), entry.date)) {
         return fail(xml, error, QStringLiteral("Некорректная сумма или дата расхода."));
     }
 
@@ -187,12 +187,12 @@ void writeTextField(QXmlStreamWriter &xml, const QString &name, const QString &v
     qsizetype offset = 0;
     for (qsizetype i = value.indexOf(u'\r'); i >= 0; i = value.indexOf(u'\r', offset)) {
         if (i > offset)
-            xml.writeCharacters(QStringView(value).mid(offset, i-offset));
+            xml.writeCharacters(value.mid(offset, i - offset));
         xml.writeEntityReference(QStringLiteral("#13"));
         offset = i + 1;
     }
     if (offset < value.size())
-        xml.writeCharacters(QStringView(value).mid(offset));
+        xml.writeCharacters(value.mid(offset));
     xml.writeEndElement();
 }
 }  // namespace
@@ -228,7 +228,7 @@ bool readExpenseXml(const QString &path, QList<Expense> &entries, qint64 &total,
             return fail(xml, error, QStringLiteral("Объявления DTD и пользовательские сущности запрещены."));
         if (!started && xml.isStartElement() && plainElement(xml, u"expenses")) {
             const auto attrs = xml.attributes();
-            if (attrs.size() != 1 || !plainAttributes(attrs) || attrs.value(u"version") != u"1")
+            if (attrs.size() != 1 || !plainAttributes(attrs) || attrs.value(QLatin1String("version")) != u"1")
                 return fail(xml, error, QStringLiteral("Неподдерживаемая версия XML расходов."));
             started = true;
         } else if (started && !closed && xml.isStartElement() && plainElement(xml, u"expense")) {
