@@ -19,3 +19,8 @@ history.txt.lock
 /history.json.lock
 /expenses.sqlite*
 /settings.ini
+
+# Local build and demonstration outputs, never source-controlled.
+/dist*/
+/out*/
+/Testing/
