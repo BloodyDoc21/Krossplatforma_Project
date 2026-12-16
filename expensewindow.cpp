@@ -9,6 +9,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCalendarWidget>
 #include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
@@ -43,6 +44,8 @@
 #include <QSignalBlocker>
 #include <QSortFilterProxyModel>
 #include <QStatusBar>
+#include <QStyle>
+#include <QTextCharFormat>
 #include <QToolBar>
 #include <QThread>
 #include <QVBoxLayout>
@@ -50,6 +53,21 @@
 #include <utility>
 
 namespace {
+
+void styleCalendarWeekends(QDateEdit *edit)
+{
+    auto *calendar = edit->calendarWidget();
+    if (!calendar)
+        return;
+
+    // The calendar supplies its own red for weekends instead of using the
+    // palette's text role. Choose a readable red against the actual surface.
+    const bool dark = edit->palette().base().color().lightness() < 128;
+    QTextCharFormat weekend;
+    weekend.setForeground(QColor(dark ? "#fca5a5" : "#a62632"));
+    calendar->setWeekdayTextFormat(Qt::Saturday, weekend);
+    calendar->setWeekdayTextFormat(Qt::Sunday, weekend);
+}
 
 // Фильтр изменяет только представление, а не сохранённую историю расходов.
 class HistoryFilter final : public QSortFilterProxyModel
@@ -265,6 +283,8 @@ QWidget *ExpenseWindow::createHistoryPanel(QWidget *parent)
     historyCategory_ = new QComboBox(group);
     historyCategory_->setObjectName(QStringLiteral("historyCategory"));
     historyCategory_->setAccessibleName(tr("Категория истории"));
+    historyCategory_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    historyCategory_->setMinimumContentsLength(tr("Все категории").size() + 2);
     filters->addWidget(historySearch_, 1);
     filters->addWidget(historyCategory_);
     layout->addLayout(filters);
@@ -326,26 +346,42 @@ void ExpenseWindow::setupActions()
     auto *view = menuBar()->addMenu(tr("Вид"));
     auto *dark = view->addAction(tr("Тёмная тема"));
     dark->setCheckable(true);
-    const QPalette lightPalette = qApp->palette();
-    const auto applyTheme = [lightPalette](bool enabled) {
+    dark->setObjectName(QStringLiteral("darkThemeAction"));
+    static const QString lightStyle = qApp->style()->objectName();
+    static const QPalette lightPalette = qApp->palette();
+    const auto applyTheme = [this](bool enabled) {
+        // Native styles can paint light control backgrounds even when the
+        // palette supplies light text. Fusion respects our dark palette.
+        qApp->setStyleSheet(QString{});
+        const QString style = enabled ? QStringLiteral("Fusion") : lightStyle;
+        if (qApp->style()->objectName().compare(style, Qt::CaseInsensitive) != 0)
+            QApplication::setStyle(style);
+
         QPalette colors = lightPalette;
         if (enabled) {
             colors.setColor(QPalette::Window, QColor("#24303d"));
-            colors.setColor(QPalette::Base, QColor("#17212b"));
-            colors.setColor(QPalette::Button, QColor("#344456"));
-            colors.setColor(QPalette::WindowText, QColor("#f2f5f8"));
-            colors.setColor(QPalette::Text, QColor("#f2f5f8"));
-            colors.setColor(QPalette::ButtonText, QColor("#f2f5f8"));
-            colors.setColor(QPalette::Highlight, QColor("#428bd0"));
+            colors.setColor(QPalette::Base, QColor("#17212d"));
+            colors.setColor(QPalette::AlternateBase, QColor("#202b38"));
+            colors.setColor(QPalette::Button, QColor("#34465b"));
+            colors.setColor(QPalette::ToolTipBase, QColor("#29384a"));
+            colors.setColor(QPalette::WindowText, QColor("#f1f5f9"));
+            colors.setColor(QPalette::Text, QColor("#f1f5f9"));
+            colors.setColor(QPalette::ButtonText, QColor("#f1f5f9"));
+            colors.setColor(QPalette::ToolTipText, QColor("#f1f5f9"));
+            colors.setColor(QPalette::PlaceholderText, QColor("#aab8ca"));
+            colors.setColor(QPalette::Highlight, QColor("#2f5e91"));
             colors.setColor(QPalette::HighlightedText, Qt::white);
-            colors.setColor(QPalette::Disabled, QPalette::Text, QColor("#99a7b5"));
-            colors.setColor(QPalette::Disabled, QPalette::ButtonText, QColor("#99a7b5"));
-            colors.setColor(QPalette::Disabled, QPalette::WindowText, QColor("#99a7b5"));
+            colors.setColor(QPalette::Link, QColor("#9bd0ff"));
+            colors.setColor(QPalette::LinkVisited, QColor("#d7baff"));
+            colors.setColor(QPalette::Disabled, QPalette::Text, QColor("#aab8ca"));
+            colors.setColor(QPalette::Disabled, QPalette::ButtonText, QColor("#aab8ca"));
+            colors.setColor(QPalette::Disabled, QPalette::WindowText, QColor("#aab8ca"));
         }
         qApp->setPalette(colors);
         QFile sheet(enabled ? ":/assets/dark.qss" : ":/assets/light.qss");
         if (sheet.open(QIODevice::ReadOnly))
             qApp->setStyleSheet(QString::fromUtf8(sheet.readAll()));
+        styleCalendarWeekends(date_);
     };
     connect(dark, &QAction::toggled, this, [applyTheme](bool enabled) {
         applyTheme(enabled);
@@ -481,6 +517,7 @@ void ExpenseWindow::showExpenseDialog(bool editing)
     date->setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31));
     date->setDate(initial.date.isValid() ? initial.date : QDate::currentDate());
     date->setCalendarPopup(true);
+    styleCalendarWeekends(date);
     date->setDisplayFormat(QStringLiteral("dd.MM.yyyy"));
     auto *title = new QLineEdit(initial.title);
     auto *amount = new QLineEdit(editing ? formatAmount(initial.kopecks).section(u' ', 0, 0)

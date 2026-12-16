@@ -1,5 +1,130 @@
-QGroupBox { font-weight: bold; margin-top: 10px; }
-QGroupBox::title { subcontrol-origin: margin; left: 8px; }
-QLineEdit, QComboBox, QDateEdit, QPlainTextEdit { padding: 3px; }
-QToolBar { spacing: 5px; border-bottom: 1px solid #475569; }
-QListView::item { padding: 4px; }
+QMenuBar, QMenu {
+    background-color: #202b38;
+    color: #f1f5f9;
+}
+QMenu {
+    border: 1px solid #667d96;
+}
+QMenuBar::item {
+    background-color: transparent;
+    color: #f1f5f9;
+    padding: 4px 8px;
+}
+QMenuBar::item:selected, QMenuBar::item:pressed, QMenu::item:selected {
+    background-color: #2f5e91;
+    color: #ffffff;
+}
+QMenuBar::item:disabled, QMenu::item:disabled {
+    color: #aab8ca;
+}
+
+QGroupBox {
+    background-color: #24303d;
+    color: #f1f5f9;
+    border: 1px solid #667d96;
+    border-radius: 5px;
+    font-weight: bold;
+    margin-top: 12px;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 8px;
+    padding: 0 4px;
+    background-color: #24303d;
+    color: #f1f5f9;
+}
+
+/* Input text comes from the palette: a QSS color would make Qt
+   derive a translucent placeholder instead of using PlaceholderText. */
+QLineEdit, QPlainTextEdit, QComboBox, QDateEdit, QSpinBox, QDoubleSpinBox {
+    background-color: #17212d;
+    border: 1px solid #667d96;
+    border-radius: 4px;
+    padding: 4px;
+    selection-background-color: #2f5e91;
+    selection-color: #ffffff;
+}
+QComboBox, QDateEdit {
+    padding-right: 28px;
+}
+QComboBox > QLineEdit, QDateEdit > QLineEdit {
+    background-color: transparent;
+    border: none;
+    padding: 0;
+}
+QComboBox::drop-down, QDateEdit::drop-down {
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 23px;
+    background-color: #34465b;
+    border-left: 1px solid #667d96;
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+}
+QComboBox::drop-down:hover, QDateEdit::drop-down:hover {
+    background-color: #415974;
+}
+QComboBox::down-arrow, QDateEdit::down-arrow {
+    width: 11px;
+    height: 7px;
+    image: url(:/assets/dark-chevron.xpm);
+}
+QComboBox QAbstractItemView, QCalendarWidget QAbstractItemView {
+    background-color: #17212d;
+    alternate-background-color: #24303d;
+    color: #f1f5f9;
+    border: 1px solid #667d96;
+    selection-background-color: #2f5e91;
+    selection-color: #ffffff;
+}
+
+QPushButton, QToolButton {
+    background-color: #34465b;
+    color: #f1f5f9;
+    border: 1px solid #667d96;
+    border-radius: 4px;
+    padding: 5px 9px;
+}
+QPushButton:hover, QToolButton:hover {
+    background-color: #415974;
+}
+QPushButton:pressed, QToolButton:pressed, QToolButton:checked {
+    background-color: #2f5e91;
+}
+QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QDateEdit:focus,
+QSpinBox:focus, QDoubleSpinBox:focus, QPushButton:focus, QToolButton:focus,
+QPushButton:default {
+    border-color: #9bd0ff;
+}
+QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled, QDateEdit:disabled,
+QSpinBox:disabled, QDoubleSpinBox:disabled, QPushButton:disabled, QToolButton:disabled {
+    background-color: #293547;
+    border-color: #546478;
+}
+QPushButton:disabled, QToolButton:disabled {
+    color: #aab8ca;
+}
+QLineEdit > QToolButton {
+    background-color: transparent;
+    border: none;
+    padding: 1px;
+}
+QComboBox::drop-down:disabled, QDateEdit::drop-down:disabled {
+    background-color: #293547;
+    border-left-color: #546478;
+}
+
+QToolBar {
+    spacing: 5px;
+    background-color: #202b38;
+    border-bottom: 1px solid #667d96;
+}
+QDockWidget::title {
+    background-color: #202b38;
+    color: #f1f5f9;
+    padding: 4px 6px;
+}
+QListView::item {
+    padding: 4px;
+}
