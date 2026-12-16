@@ -5,5 +5,6 @@
         <file>assets/delete.svg</file>
         <file>assets/light.qss</file>
         <file>assets/dark.qss</file>
+        <file>assets/dark-chevron.xpm</file>
     </qresource>
 </RCC>
