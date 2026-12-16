@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Package the configured native Linux build; do not install to a system prefix.
 set -euo pipefail
-export LC_ALL=C
 
 if [[ $# != 3 ]]; then
     echo "Usage: $0 <configured Release build dir> <new output dir> <Qt kit prefix>" >&2
@@ -47,8 +46,16 @@ done
 # Collect versioned SONAME copies, not symlinks to files outside the distribution.
 scan() {
     local deps name location line resolved
-    deps="$(env LD_LIBRARY_PATH="$qt_lib" ldd "$1")"
+    if ! deps="$(env LC_ALL=C LD_LIBRARY_PATH="$qt_lib" ldd "$1" 2>&1)"; then
+        printf 'Unable to inspect runtime dependencies of %s:\n%s\n' "$1" "$deps" >&2
+        exit 1
+    fi
     while IFS= read -r line; do
+        # ldd can return success even when a shared-library version is missing.
+        if [[ "$line" == *": version "* && "$line" == *" not found ("* ]]; then
+            printf 'Incompatible runtime dependency: %s\n' "$line" >&2
+            exit 1
+        fi
         [[ "$line" == *" => "* ]] || continue
         name="${line%% => *}"
         name="${name##*[[:space:]]}"
