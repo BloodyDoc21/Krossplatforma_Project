@@ -33,6 +33,7 @@ bool writeFixture(const QString &path, const QByteArray &contents)
         && file.write(contents) == contents.size() && file.flush();
 }
 
+// Значения, прочитанные тестом из окна курсов после локального пересчёта.
 struct DialogState {
     bool found = false;
     QString info;
@@ -69,6 +70,7 @@ DialogState openAndReadRates()
 }
 }
 
+// Проверяет окно курсов на временном кэше, не обращаясь к сетевому сервису.
 class RateCacheTests : public QObject
 {
     Q_OBJECT

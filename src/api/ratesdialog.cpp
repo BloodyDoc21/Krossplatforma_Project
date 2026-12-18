@@ -35,10 +35,12 @@ const QStringList Shown={QStringLiteral("USD"),QStringLiteral("EUR"),QStringLite
                          QStringLiteral("GBP"),QStringLiteral("KZT"),QStringLiteral("JPY")};
 QElapsedTimer lastAttempt;
 
+// Курсы в рублях за единицу валюты с отдельными датами публикации и загрузки.
 struct Rates {
     QDateTime asOf,fetched;
     QMap<QString,double> rublePerUnit;
     bool usable() const { return asOf.isValid() && fetched.isValid() && !rublePerUnit.isEmpty(); }
+    // Срок кэша отсчитывается от загрузки; дата публикации нужна для отдельного предупреждения.
     bool fresh(const QDateTime &now=QDateTime::currentDateTimeUtc()) const {
         return usable() && fetched<=now && fetched.secsTo(now)<Ttl;
     }
@@ -58,6 +60,7 @@ bool objectFrom(const QByteArray &v,QJsonObject &obj,QString &err){
     }
     obj=json.object();return true;
 }
+// API даёт курсы к доллару. Деление курса RUB на курс валюты даёт рубли за её единицу.
 bool parseApi(const QByteArray &v,const QDateTime &now,Rates &rates,QString &error){
     QJsonObject o;
     if(!objectFrom(v,o,error))return false;
@@ -89,6 +92,7 @@ bool parseApi(const QByteArray &v,const QDateTime &now,Rates &rates,QString &err
     rates=std::move(x);return true;
 }
 
+// Принимает только известную версию кэша с курсом USD и согласованными датами.
 bool parseCache(const QByteArray &v,const QDateTime &now,Rates &rates,QString &err){
     QJsonObject o;
     if(!objectFrom(v,o,err))return false;
@@ -108,6 +112,7 @@ bool parseCache(const QByteArray &v,const QDateTime &now,Rates &rates,QString &e
     rates=std::move(x);
     return true;
 }
+// Проверяет размер и полноту чтения до разбора: неполный файл не должен дать частичную таблицу.
 bool loadCache(const QString &path,Rates &rates,QString &error){
     const QFileInfo target(path);
     if(target.isSymLink()||!target.isFile()){
@@ -122,6 +127,7 @@ bool loadCache(const QString &path,Rates &rates,QString &error){
     }
     return parseCache(bytes,QDateTime::currentDateTimeUtc(),rates,error);
 }
+// Записывает кэш через временный файл, чтобы при сбое не затереть рабочие курсы.
 bool saveCache(const QString &path,const Rates &rates,QString &error){
     const QFileInfo target(path);
     if(target.isSymLink()){
@@ -158,6 +164,7 @@ bool quote(const Rates &rates,const QString &code,double rubles,double &value){
     return std::isfinite(value);
 }
 
+// Пересчитывает суммы локально по кэшу курсов; обращается к сервису по кнопке обновления.
 class RatesDialog final : public QDialog {
 public:
     explicit RatesDialog(QWidget *parent,QString path=defaultCachePath(),QUrl endpoint=Endpoint, int timeout=TimeoutMs)
@@ -193,6 +200,7 @@ public:
         else info_->setText(tr("Сохранённых курсов нет. Нажмите «Обновить курсы», чтобы получить их."));
     }
 private:
+    // Пересчитывает таблицу на введённую сумму без нового запроса и показывает возраст курсов.
     void populate() {
         table_->setRowCount(0);
         const QLocale locale;
@@ -213,6 +221,7 @@ private:
                      quoteAge>86400?tr(" Опубликованные курсы старше суток."):QString()));
         }
     }
+    // Пропускает запрос при свежем кэше. При сетевой ошибке оставляет последние доступные курсы.
     void fetch() {
         if(rates_.fresh()){
             error_->setText(tr("Кэш ещё свежий (до 60 минут). Новый запрос не нужен."));return;

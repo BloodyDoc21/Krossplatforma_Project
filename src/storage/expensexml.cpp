@@ -14,38 +14,21 @@
 namespace {
 constexpr qint64 maxFileBytes = 8 * 1024 * 1024;
 constexpr qsizetype maxEntries = 50'000;
-constexpr qsizetype maxTitle = 512;
-constexpr qsizetype maxCategory = 256;
-constexpr qsizetype maxNote = 4096;
 constexpr qint64 maxMoney = std::numeric_limits<qint64>::max();
 
-bool xmlTextOk(QStringView text)
-{
-    for (qsizetype i = 0; i < text.size(); ++i) {
-        const auto c = text.at(i).unicode();
-        if (QChar::isHighSurrogate(c)) {
-            if (++i == text.size() || !text.at(i).isLowSurrogate())
-                return false;
-        } else if (QChar::isLowSurrogate(c)
-                   || (c < 0x20 && c != 0x09 && c != 0x0a && c != 0x0d)
-                   || c == 0xfffe || c == 0xffff) {
-            return false;
-        }
-    }
-    return true;
-}
-
+// Проверяет поля и заранее убеждается, что добавление суммы не переполнит общий итог.
 bool validEntry(const Expense &entry, qint64 total)
 {
     return entry.kopecks > 0 && entry.kopecks <= maxMoney - total
         && !entry.title.trimmed().isEmpty()
-        && entry.title.size() <= maxTitle && xmlTextOk(entry.title)
-        && entry.category.size() <= maxCategory && xmlTextOk(entry.category)
-        && entry.note.size() <= maxNote && xmlTextOk(entry.note)
+        && validExpenseText(entry.title, MAX_EXPENSE_TITLE)
+        && validExpenseText(entry.category, MAX_EXPENSE_CATEGORY)
+        && validExpenseText(entry.note, MAX_EXPENSE_NOTE)
         && (entry.date.isNull()
             || (entry.date.isValid() && entry.date.year() >= 1 && entry.date.year() <= 9999));
 }
 
+// Проверяет границу qint64 до умножения на десять, а не после возможного переполнения.
 bool readKopecks(QStringView input, qint64 &value)
 {
     if (input.isEmpty() || input.size() > 19 || input.at(0) == u'0')
@@ -113,6 +96,7 @@ bool fail(QXmlStreamReader &xml, QString &error, const QString &message)
     return false;
 }
 
+// Собирает текст из нескольких токенов XML в пределах общего лимита; вложенные теги не принимает.
 bool readTextField(QXmlStreamReader &xml, QStringView field, qsizetype maximum,
                    QString &out, QString &error)
 {
@@ -131,6 +115,7 @@ bool readTextField(QXmlStreamReader &xml, QStringView field, qsizetype maximum,
     return fail(xml, error, QStringLiteral("Поле расхода не закрыто."));
 }
 
+// Порядок текстовых полей произвольный, но каждое из них должно встретиться ровно один раз.
 bool readEntry(QXmlStreamReader &xml, Expense &entry, QString &error)
 {
     const auto attrs = xml.attributes();
@@ -141,15 +126,16 @@ bool readEntry(QXmlStreamReader &xml, Expense &entry, QString &error)
         return fail(xml, error, QStringLiteral("Некорректная сумма или дата расхода."));
     }
 
+    // Правило чтения обязательного XML-поля: куда писать текст и как распознать повтор.
     struct TextField {
         QStringView name;
         qsizetype maximum;
         QString *destination;
         bool seen = false;
     };
-    TextField fields[] = {{u"title", maxTitle, &entry.title},
-                          {u"category", maxCategory, &entry.category},
-                          {u"note", maxNote, &entry.note}};
+    TextField fields[] = {{u"title", MAX_EXPENSE_TITLE, &entry.title},
+                          {u"category", MAX_EXPENSE_CATEGORY, &entry.category},
+                          {u"note", MAX_EXPENSE_NOTE, &entry.note}};
     while (!xml.atEnd()) {
         xml.readNext();
         if (layoutToken(xml))

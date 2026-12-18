@@ -214,6 +214,14 @@ bool ExpenseTracker::readJson(const QString &path, QList<Expense> &loaded, qint6
             emit errorOccurred(tr("История содержит некорректный расход."));
             return false;
         }
+        const auto categoryText = category.toString();
+        const auto noteText = note.toString();
+        if (!validExpenseText(title, MAX_EXPENSE_TITLE)
+            || !validExpenseText(categoryText, MAX_EXPENSE_CATEGORY)
+            || !validExpenseText(noteText, MAX_EXPENSE_NOTE)) {
+            emit errorOccurred(tr("Текстовое поле расхода слишком длинное или содержит недопустимый символ."));
+            return false;
+        }
         // Old exports omitted the date. If present, its value must be text.
         const auto dateValue = object.value("date");
         const QString dateText = dateValue.toString();
@@ -224,7 +232,7 @@ bool ExpenseTracker::readJson(const QString &path, QList<Expense> &loaded, qint6
             emit errorOccurred(tr("История содержит некорректную дату расхода."));
             return false;
         }
-        loaded.append({kopecks, title, category.toString(), note.toString(), date});
+        loaded.append({kopecks, title, categoryText, noteText, date});
         total += kopecks;
     }
     return true;
@@ -274,14 +282,17 @@ bool ExpenseTracker::makeExpense(Expense &result, const QString &amount,
         emit errorOccurred(tr("Введите допустимую положительную сумму с точностью до копеек."));
         return false;
     }
-    if (title.trimmed().isEmpty()) {
+    const auto cleanTitle = title.trimmed();
+    const auto cleanCategory = category.trimmed();
+    const auto cleanNote = note.trimmed();
+    if (cleanTitle.isEmpty()) {
         emit errorOccurred(tr("Введите название расхода."));
         return false;
     }
-    if (title.trimmed().size() > MAX_EXPENSE_TITLE
-        || category.trimmed().size() > MAX_EXPENSE_CATEGORY
-        || note.trimmed().size() > MAX_EXPENSE_NOTE) {
-        emit errorOccurred(tr("Слишком длинное название, категория или комментарий."));
+    if (!validExpenseText(cleanTitle, MAX_EXPENSE_TITLE)
+        || !validExpenseText(cleanCategory, MAX_EXPENSE_CATEGORY)
+        || !validExpenseText(cleanNote, MAX_EXPENSE_NOTE)) {
+        emit errorOccurred(tr("Текстовое поле расхода слишком длинное или содержит недопустимый символ."));
         return false;
     }
 
@@ -290,8 +301,7 @@ bool ExpenseTracker::makeExpense(Expense &result, const QString &amount,
         return false;
     }
 
-    result = {rubles * 100 + cents, title.trimmed(), category.trimmed(),
-              note.trimmed(), date};
+    result = {rubles * 100 + cents, cleanTitle, cleanCategory, cleanNote, date};
     return true;
 }
 
@@ -451,7 +461,10 @@ bool ExpenseTracker::replaceFromXml(QList<Expense> entries, qint64 total,
     qint64 calculatedTotal = 0;
     for (const auto &entry : entries) {
         if (entry.kopecks <= 0 || entry.kopecks > std::numeric_limits<qint64>::max() - calculatedTotal
-            || entry.title.trimmed().isEmpty() || (!entry.date.isNull() && !validExpenseDate(entry.date))) {
+            || entry.title.trimmed().isEmpty() || !validExpenseText(entry.title, MAX_EXPENSE_TITLE)
+            || !validExpenseText(entry.category, MAX_EXPENSE_CATEGORY)
+            || !validExpenseText(entry.note, MAX_EXPENSE_NOTE)
+            || (!entry.date.isNull() && !validExpenseDate(entry.date))) {
             emit errorOccurred(tr("XML содержит некорректный расход."));
             return false;
         }

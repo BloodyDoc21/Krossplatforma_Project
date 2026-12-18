@@ -1,4 +1,5 @@
 #include "expensechart.h"
+#include "expensehistoryproxy.h"
 #include "expensewindow.h"
 #include "expensetracker.h"
 #include "peersdialog.h"
@@ -31,7 +32,8 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListView>
+#include <QHeaderView>
+#include <QTableView>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPersistentModelIndex>
@@ -42,7 +44,6 @@
 #include <QRegularExpressionValidator>
 #include <QSet>
 #include <QSignalBlocker>
-#include <QSortFilterProxyModel>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTextCharFormat>
@@ -68,45 +69,6 @@ void styleCalendarWeekends(QDateEdit *edit)
     calendar->setWeekdayTextFormat(Qt::Saturday, weekend);
     calendar->setWeekdayTextFormat(Qt::Sunday, weekend);
 }
-
-// Фильтр изменяет только представление, а не сохранённую историю расходов.
-class HistoryFilter final : public QSortFilterProxyModel
-{
-public:
-    using QSortFilterProxyModel::QSortFilterProxyModel;
-
-    void setCriteria(const QString &query, const QVariant &category)
-    {
-        m_query = query.trimmed();
-        m_category = category;
-        invalidateFilter();
-    }
-
-protected:
-    bool filterAcceptsRow(int row, const QModelIndex &parent) const override
-    {
-        if (parent.isValid())
-            return false;
-        const auto *tracker = qobject_cast<const ExpenseTracker *>(sourceModel());
-        if (!tracker || row < 0 || row >= tracker->expenses().size())
-            return false;
-        const auto &entry = tracker->expenses().at(row);
-        if (m_category.isValid() && entry.category != m_category.toString())
-            return false;
-        if (m_query.isEmpty())
-            return true;
-        const auto includes = [this](const QString &field) {
-            return field.contains(m_query, Qt::CaseInsensitive);
-        };
-        return includes(entry.title) || includes(entry.category) || includes(entry.note)
-            || includes(entry.date.toString(Qt::ISODate))
-            || includes(entry.date.toString(QStringLiteral("dd.MM.yyyy")));
-    }
-
-private:
-    QString m_query;
-    QVariant m_category;
-};
 
 } // namespace
 
@@ -177,7 +139,9 @@ ExpenseWindow::ExpenseWindow(QWidget *parent)
     });
     connect(tracker_, &ExpenseTracker::expenseAdded, this, [this] {
         resetForm();
-        list_->scrollToBottom();
+        const auto added = historyFilter_->visibleIndex(tracker_->index(tracker_->rowCount() - 1, 0));
+        if (added.isValid())
+            list_->scrollTo(added);
         statusBar()->showMessage(tr("Расход сохранён."), 4000);
     });
 
@@ -288,14 +252,21 @@ QWidget *ExpenseWindow::createHistoryPanel(QWidget *parent)
     filters->addWidget(historySearch_, 1);
     filters->addWidget(historyCategory_);
     layout->addLayout(filters);
-    auto *proxy = new HistoryFilter(group);
-    proxy->setSourceModel(tracker_);
+    auto *proxy = new ExpenseHistoryProxy(*tracker_, group);
     historyFilter_ = proxy;
-    list_ = new QListView(group);
+    list_ = new QTableView(group);
     list_->setObjectName(QStringLiteral("expenses"));
     list_->setModel(proxy);
     list_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    connect(list_, &QListView::doubleClicked, this, [this] { showExpenseDialog(true); });
+    list_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    list_->setSelectionMode(QAbstractItemView::SingleSelection);
+    list_->verticalHeader()->hide();
+    auto *header = list_->horizontalHeader();
+    header->setSectionResizeMode(QHeaderView::Interactive);
+    header->setSectionResizeMode(ExpenseHistoryProxy::Title, QHeaderView::Stretch);
+    header->setSortIndicator(ExpenseHistoryProxy::Date, Qt::DescendingOrder);
+    list_->setSortingEnabled(true);
+    connect(list_, &QTableView::doubleClicked, this, [this] { showExpenseDialog(true); });
     layout->addWidget(list_, 1);
 
     summary_ = new QLabel(group);
@@ -329,14 +300,14 @@ void ExpenseWindow::updateHistoryCategories()
     }
     const auto next = previous.isValid() ? historyCategory_->findData(previous) : 0;
     historyCategory_->setCurrentIndex(qMax(0, next));
-    static_cast<HistoryFilter *>(historyFilter_)->setCriteria(
+    historyFilter_->setCriteria(
         historySearch_->text(), historyCategory_->currentData());
 }
 
 QModelIndex ExpenseWindow::selectedExpense() const
 {
-    const auto selected = list_->selectionModel()->selectedIndexes();
-    return selected.isEmpty() ? QModelIndex{} : historyFilter_->mapToSource(selected.first());
+    const auto selected = list_->selectionModel()->selectedRows();
+    return selected.isEmpty() ? QModelIndex{} : historyFilter_->expenseIndex(selected.first());
 }
 
 void ExpenseWindow::setupActions()
@@ -602,6 +573,7 @@ void ExpenseWindow::resetForm()
 // Разбор большого файла не блокирует окно и не меняет БД до подтверждения.
 void ExpenseWindow::startXmlImport(const QString &path)
 {
+    // Результат фонового разбора XML: либо строки с итогом, либо причина отказа.
     struct Result { QList<Expense> rows; qint64 total = 0; QString error; bool ok = false; };
     const auto result = std::make_shared<Result>();
     const auto confirmedHistory = tracker_->expenses();
@@ -643,7 +615,7 @@ void ExpenseWindow::updateSummary()
     }
     qint64 subtotal = 0;
     for (int row = 0; row < shown; ++row) {
-        const auto source = historyFilter_->mapToSource(historyFilter_->index(row, 0));
+        const auto source = historyFilter_->expenseIndex(historyFilter_->index(row, 0));
         if (source.isValid())
             subtotal += tracker_->expenses().at(source.row()).kopecks;
     }

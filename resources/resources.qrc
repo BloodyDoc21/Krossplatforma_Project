@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/assets">
+        <file alias="add.svg">icons/add.svg</file>
+        <file alias="save.svg">icons/save.svg</file>
+        <file alias="delete.svg">icons/delete.svg</file>
+        <file alias="light.qss">styles/light.qss</file>
+        <file alias="dark.qss">styles/dark.qss</file>
+        <file alias="dark-chevron.xpm">images/dark-chevron.xpm</file>
+    </qresource>
+</RCC>

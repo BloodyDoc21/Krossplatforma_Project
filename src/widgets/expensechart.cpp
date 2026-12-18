@@ -40,6 +40,7 @@ ExpenseChart::~ExpenseChart()
 // Рабочий поток получает копию списка. Модель и виджет остаются в GUI.
 void ExpenseChart::refresh(bool animate)
 {
+    // Пока идёт расчёт, несколько изменений истории достаточно объединить в один повторный расчёт.
     if (running_) {
         pending_ = true;
         pendingAnimation_ |= animate;
@@ -85,6 +86,7 @@ void ExpenseChart::showBars(Bars bars, bool animate)
     update();
 }
 
+// Масштаб задаёт наибольшая сумма; по высоте оставляем место для подписи о скрытых категориях.
 void ExpenseChart::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);

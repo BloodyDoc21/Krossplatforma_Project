@@ -6,8 +6,9 @@
 flowchart LR
     GUI["ExpenseWindow: форма, поиск и меню"]
     CLI["--console"]
-    PROXY["HistoryFilter: QSortFilterProxyModel"]
-    VIEW["QListView и сводка"]
+    TABLE["ExpenseHistoryTable: столбцы расхода"]
+    PROXY["ExpenseHistoryProxy: фильтр и сортировка"]
+    VIEW["QTableView и сводка"]
     M["ExpenseTracker: QAbstractListModel"]
     DB[("expenses.sqlite: SQLite")]
     THREAD["Рабочий QThread: суммы по категориям"]
@@ -19,7 +20,7 @@ flowchart LR
     UDP["Обнаружение в частной сети: UDP"]
     GUI --> M
     CLI --> M
-    M --> PROXY --> VIEW
+    M --> TABLE --> PROXY --> VIEW
     M <--> DB
     M -->|"Копия истории"| THREAD --> CHART
     M <-->|"JSON, экспорт XML"| FILES

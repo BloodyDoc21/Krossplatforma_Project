@@ -14,6 +14,7 @@ namespace {
 Q_LOGGING_CATEGORY(expenseAudit, "expense.audit")
 constexpr qint64 maxLogBytes = 128 * 1024;
 
+// Общие настройки журнала; мьютекс защищает их и запись из нескольких потоков.
 struct State {
     QMutex mutex;
     QString path;
@@ -27,6 +28,7 @@ State &state()
     return *value;
 }
 
+// Одна операция для журнала. Флаг persisted не даёт записать её дважды.
 struct Action {
     const char *code;
     bool ok;
@@ -63,6 +65,7 @@ bool openLog(QFile &file, const QString &path)
     return true;
 }
 
+// Перед переполнением переносит журнал в файл .1; отметка об успехе ставится только после записи.
 void persist(State &s, Action &action)
 {
     if (!s.enabled || action.persisted)
@@ -87,6 +90,7 @@ void persist(State &s, Action &action)
         action.persisted = true;
 }
 
+// В файл попадают только собственные события аудита, посторонние сообщения остаются в консоли.
 void expenseHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
     QtMessageHandler previous = nullptr;

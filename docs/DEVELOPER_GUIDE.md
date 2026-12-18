@@ -36,13 +36,14 @@ cmake --build build-windows --config Release --parallel
 
 | Файлы | Ответственность |
 | --- | --- |
-| [main.cpp](../main.cpp), [console.cpp](../console.cpp) | Графическая точка входа; `--console` с командами `add`, `list`, `total`, `exit`. |
-| [expensewindow.cpp](../expensewindow.cpp), [expensewindow.h](../expensewindow.h) | Форма, диалоги, поиск и фильтр (`QSortFilterProxyModel`), действия меню, обработка подтверждений. |
-| [expensetracker.h](../expensetracker.h), [expensetracker.cpp](../expensetracker.cpp), [expensemodel.cpp](../expensemodel.cpp) | Структура `Expense`, модель `QAbstractListModel`, проверка полей, SQLite, транзакции, миграция, JSON. |
-| [expensechart.cpp](../expensechart.cpp), [expensexml.cpp](../expensexml.cpp) | Агрегация копии истории в рабочем потоке, диаграмма `QPainter`; отдельный строгий парсер XML. |
-| [ratesdialog.cpp](../ratesdialog.cpp), [peersdialog.cpp](../peersdialog.cpp) | Асинхронный запрос котировок и кэш; обнаружение копий по UDP без передачи истории. |
-| [expenseaudit.h](../expenseaudit.h), [expensediagnostics.cpp](../expensediagnostics.cpp), [expenseplatform.cpp](../expenseplatform.cpp) | Журнал операций без содержимого расходов, системное открытие папки, поддержка трея Windows. |
-| [assets.qrc](../assets.qrc), [assets/](../assets/) | Встроенные иконки и QSS для светлой/тёмной темы. |
+| [main.cpp](../src/core/main.cpp), [console.cpp](../src/core/console.cpp) | Графическая точка входа; `--console` с командами `add`, `list`, `total`, `exit`. |
+| [expensewindow.cpp](../src/windows/expensewindow.cpp), [expensewindow.h](../src/windows/expensewindow.h) | Форма, таблица истории (`QTableView`), диалоги и подтверждения. |
+| [expensetracker.h](../src/models/expensetracker.h), [expensetracker.cpp](../src/storage/expensetracker.cpp), [expensemodel.cpp](../src/models/expensemodel.cpp) | Структура `Expense`, модель `QAbstractListModel`, проверка полей, SQLite, транзакции, миграция, JSON. |
+| [expensehistoryproxy.cpp](../src/models/expensehistoryproxy.cpp) | Табличное представление, фильтр и сортировка без копирования расходов. Для сравнения используются исходные даты и суммы в копейках, для редактирования и удаления — индекс в исходной модели. |
+| [expensechart.cpp](../src/widgets/expensechart.cpp), [expensexml.cpp](../src/storage/expensexml.cpp) | Агрегация копии истории в рабочем потоке, диаграмма `QPainter`; отдельный строгий парсер XML. |
+| [ratesdialog.cpp](../src/api/ratesdialog.cpp), [peersdialog.cpp](../src/network/peersdialog.cpp) | Асинхронный запрос котировок и кэш; обнаружение копий по UDP без передачи истории. |
+| [expenseaudit.h](../src/storage/expenseaudit.h), [expensediagnostics.cpp](../src/storage/expensediagnostics.cpp), [expenseplatform.cpp](../src/windows/expenseplatform.cpp) | Журнал операций без содержимого расходов, системное открытие папки, поддержка трея Windows. |
+| [resources.qrc](../resources/resources.qrc), [resources/icons/](../resources/icons/), [resources/styles/](../resources/styles/) | Встроенные иконки и QSS для светлой/тёмной темы. |
 
 См. [диаграммы компонентов, хранения и импорта XML](ARCHITECTURE.md).
 
@@ -61,6 +62,7 @@ ctest --test-dir build-tests --build-config Release --output-on-failure
 Наборы CTest:
 
 - `expense_tracker_core`: создание, редактирование и удаление, сохранение SQLite, валидация суммы и даты, миграция, транзакции и откат, аккуратная обработка JSON/XML, защита от замены изменённой истории.
+- `expense_history_sort`: сортировка четырёх столбцов, поиск и отбор по категории, редактирование и удаление выбранной записи после перестановки строк.
 - `expense_rate_cache`: чтение и проверки кэша котировок через окно в режиме offscreen, без запроса к внешнему API. Для сценария с символической ссылкой в основном наборе используется POSIX; на Windows он пропускается.
 
 В [workflow GitHub Actions](../.github/workflows/qt-build.yml) настроены сборка и CTest на Windows и Ubuntu. Успешный прогон CI не проверяет визуально нативный трей; для этого нужна ручная проверка.

@@ -56,8 +56,8 @@ bool ExpenseTracker::setData(const QModelIndex &index, const QVariant &value, in
     ExpenseAudit audit("update");
 
     const QString title = value.toString().trimmed();
-    if (title.isEmpty() || title.size() > MAX_EXPENSE_TITLE) {
-        emit errorOccurred(tr("Введите название расхода допустимой длины."));
+    if (title.isEmpty() || !validExpenseText(title, MAX_EXPENSE_TITLE)) {
+        emit errorOccurred(tr("Введите название допустимой длины без управляющих символов."));
         return false;
     }
 

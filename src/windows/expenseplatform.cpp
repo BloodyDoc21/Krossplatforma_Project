@@ -31,6 +31,7 @@ QString platformName()
 #endif
 }
 
+// Если системное уведомление недоступно, показывает сообщение в строке состояния.
 void notifyWindow(QMainWindow *window)
 {
     const QString message = QMainWindow::tr("Трекер расходов работает.");
@@ -48,6 +49,7 @@ void notifyWindow(QMainWindow *window)
 }
 
 #if defined(Q_OS_WIN)
+// Разрешает скрыть окно только при доступном трее, из которого пользователь сможет его вернуть.
 void createTray(QMainWindow *window, QMenu *platform)
 {
     auto *hide = platform->addAction(QMainWindow::tr("Свернуть в трей"));

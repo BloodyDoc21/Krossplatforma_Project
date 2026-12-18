@@ -3,6 +3,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLockFile>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -50,6 +53,11 @@ QString execSql(const QString &path, const QString &statement)
     return error;
 }
 
+QJsonObject jsonExpense(const QString &title, const QString &category = {}, const QString &note = {})
+{
+    return {{"kopecks", 42}, {"title", title}, {"category", category}, {"note", note}};
+}
+
 QByteArray wrapXml(const QByteArray &records)
 {
     return "<expenses version=\"1\">" + records + "</expenses>";
@@ -62,6 +70,7 @@ QByteArray expenseXml(const QByteArray &value = "125", const QByteArray &isoDate
 }
 }
 
+// Проверяет операции с расходами, восстановление из SQLite и обмен файлами на временных данных.
 class ExpenseTrackerTests : public QObject
 {
     Q_OBJECT
@@ -155,6 +164,7 @@ private slots:
         add("long-title", "1", QString(MAX_EXPENSE_TITLE + 1, u'a'));
         add("long-category", "1", "Test", QString(MAX_EXPENSE_CATEGORY + 1, u'a'));
         add("long-note", "1", "Test", "", QString(MAX_EXPENSE_NOTE + 1, u'a'));
+        add("forbidden-xml-character", "1", "Test", "", QString(1, QChar(1)));
         add("invalid-date", "1", "Test", "", "", QDate(2023, 2, 29));
         add("out-of-range-year", "1", "Test", "", "", QDate(10000, 1, 1));
         add("negative-year", "1", "Test", "", "", QDate(-1, 1, 1));
@@ -205,6 +215,7 @@ private slots:
         QVERIFY(imported.expenses() == tracker.expenses());
     }
 
+    // SQL-триггер намеренно срывает вставку; повторное открытие проверяет откат на диске, а не только в памяти.
     void failedWriteRollsBack()
     {
         QTemporaryDir dir;
@@ -231,6 +242,7 @@ private slots:
         QVERIFY(reopened.expenses() == baseline);
     }
 
+    // Вторая модель удаляет строку; первая не должна изменить расход, занявший тот же номер.
     void sharedDatabaseRejectsStaleRow()
     {
         QTemporaryDir dir;
@@ -335,6 +347,13 @@ private slots:
     void invalidJsonLeavesHistoryUntouched_data()
     {
         QTest::addColumn<QByteArray>("invalidRow");
+        const auto textRow = [](const char *name, const QJsonObject &row) {
+            QTest::newRow(name) << QJsonDocument(row).toJson(QJsonDocument::Compact);
+        };
+        textRow("long-title", jsonExpense(QString(MAX_EXPENSE_TITLE + 1, u't')));
+        textRow("long-category", jsonExpense("Title", QString(MAX_EXPENSE_CATEGORY + 1, u'c')));
+        textRow("long-note", jsonExpense("Title", {}, QString(MAX_EXPENSE_NOTE + 1, u'n')));
+        textRow("forbidden-xml-character", jsonExpense("Title", {}, QString(1, QChar(1))));
         QTest::newRow("non-object") << QByteArray("null");
         QTest::newRow("invalid-date") << QByteArray(R"({"kopecks":42,"title":"Invalid","date":"2023-02-29"})");
         QTest::newRow("non-string-date") << QByteArray(R"({"kopecks":42,"title":"Invalid","date":20240229})");
@@ -367,6 +386,39 @@ private slots:
         QVERIFY(reopened.expenses() == original);
     }
 
+    void jsonXmlRoundTripAtFieldLimits()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto json = dir.filePath("limits.json");
+        const auto xml = dir.filePath("limits.xml");
+        const QString title(MAX_EXPENSE_TITLE, u'т');
+        const QString category(MAX_EXPENSE_CATEGORY, u'к');
+        QString note = QStringLiteral("🌿<&>\r\n\t");
+        note += QString(MAX_EXPENSE_NOTE - note.size(), u'н');
+        const QList<Expense> expected{{42, title, category, note, {}}};
+        const QJsonArray rows{jsonExpense(title, category, note)};
+
+        QVERIFY(writeFixture(json, QJsonDocument(rows).toJson()));
+        ExpenseTracker source(dir.filePath("source.sqlite"));
+        QVERIFY(source.importJson(json));
+        QVERIFY(source.expenses() == expected);
+        QVERIFY(source.exportXml(xml));
+        QList<Expense> parsed;
+        qint64 total = 0;
+        QString error;
+        QVERIFY2(readExpenseXml(xml, parsed, total, error), qPrintable(error));
+        QVERIFY(parsed == expected);
+        QCOMPARE(total, qint64(42));
+        const auto db = dir.filePath("target.sqlite");
+        ExpenseTracker target(db);
+        QVERIFY(target.replaceFromXml(parsed, total, {}));
+        ExpenseTracker reopened(db);
+        reopened.loadHistory();
+        QVERIFY(reopened.expenses() == expected);
+    }
+
+    // Между выбором файла и подтверждением вторая копия добавляет расход; импорт не должен его затереть.
     void jsonImportRejectsAStaleConfirmation()
     {
         QTemporaryDir dir;

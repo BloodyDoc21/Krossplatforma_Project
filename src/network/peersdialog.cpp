@@ -29,6 +29,7 @@ constexpr int ListenSeconds=60;
 constexpr int SearchMs=3200;
 const auto WireTag=QStringLiteral("expense-pair/1");
 
+// Сообщение поиска: тип и случайный код запроса. Записи расходов в него не входят.
 struct Packet { QString action, nonce; };
 bool isNonce(const QString &nonce) {
     return nonce.size()==36
@@ -39,6 +40,7 @@ QByteArray encode(const Packet &p) {
     return QJsonDocument(QJsonObject{{QStringLiteral("app"),WireTag},
         {QStringLiteral("type"),p.action},{QStringLiteral("nonce"),p.nonce}}).toJson(QJsonDocument::Compact);
 }
+// Принимает только сообщения этого протокола с известным типом и корректным идентификатором поиска.
 bool decode(const QByteArray &v, Packet &p) {
     if(v.isEmpty()||v.size()>PacketCap)return false;
     QJsonParseError err{};
@@ -59,10 +61,12 @@ bool privateIp(const QHostAddress &ip) {
            (n & 0xFFF00000U)==0xAC100000U ||
            (n & 0xFFFF0000U)==0xC0A80000U;
 }
+// Адреса и подсети доступных интерфейсов для локального поиска по IPv4.
 struct LocalNetworks {
     QList<QPair<QHostAddress,int>> segments;
     QSet<QHostAddress> own;
     QSet<QHostAddress> broadcasts;
+    // Устройство должно быть в одной из выбранных подсетей; собственный и широковещательный адреса не подходят.
     bool sameSubnet(const QHostAddress &ip)const{
         if(!privateIp(ip)||own.contains(ip)||broadcasts.contains(ip))return false;
         for(const auto &[address,prefix]:segments)
@@ -70,6 +74,7 @@ struct LocalNetworks {
         return false;
     }
 };
+// Берёт только активные частные IPv4-интерфейсы с доступным широковещательным адресом.
 LocalNetworks readNetworks() {
     LocalNetworks result;
     for(const auto &iface:QNetworkInterface::allInterfaces()){
@@ -88,6 +93,7 @@ LocalNetworks readNetworks() {
     return result;
 }
 
+// Ищет другие экземпляры приложения в локальной сети, пока пользователь разрешает видимость.
 class PeersDialog final : public QDialog {
 public:
     explicit PeersDialog(QWidget *parent) : QDialog(parent) {
@@ -124,6 +130,7 @@ public:
         });
     }
 private:
+    // Открывает UDP-порт на время видимости; сам поиск при этом ещё не запускается.
     void start() {
         networks_=readNetworks();
         if(networks_.broadcasts.isEmpty()){
@@ -140,11 +147,13 @@ private:
         clock_.start();received_.clear();list_->clear();limited_.clear();replyWindow_.invalidate();
         expiry_.start(ListenSeconds*1000);
     }
+    // Закрывает порт и отменяет поиск, чтобы поздний ответ не обновил закрытую сессию.
     void stop() {
         enabled_=false;expiry_.stop();queryExpiry_.stop();nonce_.clear();socket_.close();
         visible_->setText(tr("Включить видимость на 60 секунд"));search_->setEnabled(false);
         status_->setText(tr("Выключено. UDP-порт закрыт."));
     }
+    // Новый код связывает ответы с конкретным поиском, а таймер ограничивает время ожидания.
     void search() {
         if(!enabled_||queryExpiry_.isActive())return;
         nonce_=QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -160,6 +169,7 @@ private:
         status_->setText(tr("Ждём ответ до %1 секунд. Передан только случайный код этого поиска.").arg(SearchMs/1000+1));
         queryExpiry_.start(SearchMs);
     }
+    // Читает очередь порциями. Ответы прошлых поисков и повторные адреса не попадают в список.
     void receive() {
         int burst=24;
         while(enabled_&&socket_.hasPendingDatagrams()&&burst-->0){

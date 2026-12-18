@@ -7,6 +7,7 @@
 class ExpenseTracker;
 class QVariantAnimation;
 
+// Строит диаграмму сумм по категориям для всей истории, независимо от фильтра списка.
 class ExpenseChart : public QWidget
 {
 public:
