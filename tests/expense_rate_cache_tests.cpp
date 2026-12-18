@@ -44,7 +44,7 @@ struct DialogState {
 DialogState openAndReadRates()
 {
     DialogState state;
-    // Show the actual modal dialog. Drive only local calculation, never its network button.
+    // Открываем настоящий модальный диалог. Проверяем только локальный расчёт и не нажимаем кнопку обновления курсов.
     QTimer::singleShot(0, qApp, [&state] {
         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
         if (!dialog)
@@ -79,7 +79,7 @@ private slots:
     void init()
     {
         QVERIFY(tempData_.isValid());
-        // Unique application name also separates Qt's fallback path on any platform.
+        // Уникальное имя приложения также изолирует резервный путь Qt на любой платформе.
         QCoreApplication::setApplicationName(QFileInfo(tempData_.path()).fileName());
         previousDataDir_ = qgetenv("EXPENSE_TRACKER_DATA_DIR");
         QVERIFY(qputenv("EXPENSE_TRACKER_DATA_DIR", tempData_.path().toLocal8Bit()));

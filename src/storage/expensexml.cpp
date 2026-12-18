@@ -168,8 +168,8 @@ bool readEntry(QXmlStreamReader &xml, Expense &entry, QString &error)
 void writeTextField(QXmlStreamWriter &xml, const QString &name, const QString &value)
 {
     xml.writeStartElement(name);
-    // XML parsers normalize literal CR to LF. Preserve existing record text
-    // including CR through a fixed character reference rather than a literal.
+    // XML-парсер заменяет обычный CR на LF. Чтобы сохранить текст записи без изменений,
+    // вместо самого CR записываем ссылку на символ.
     qsizetype offset = 0;
     for (qsizetype i = value.indexOf(u'\r'); i >= 0; i = value.indexOf(u'\r', offset)) {
         if (i > offset)

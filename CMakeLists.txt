@@ -19,7 +19,7 @@ qt_add_executable(ExpenseTracker
     resources/resources.qrc
 )
 
-# A checkout of an earlier lab builds without source files from later tags.
+# Ранние версии лабораторной собираются без исходников из последующих тегов.
 foreach(module IN ITEMS src/network/peersdialog src/api/ratesdialog
         src/storage/expensexml src/storage/expensediagnostics src/windows/expenseplatform)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${module}.cpp")
@@ -43,7 +43,7 @@ target_link_libraries(ExpenseTracker PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Sql Qt6::Network
 )
 
-# Keep the console subsystem so that --console works in a Windows terminal.
+# Сохраняем консольную подсистему, чтобы --console работал в терминале Windows.
 if(MSVC)
     target_compile_options(ExpenseTracker PRIVATE /W4 /utf-8)
 else()
@@ -51,7 +51,7 @@ else()
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Match the relocatable layout from deploy/linux.sh.
+    # Путь соответствует структуре переносимой сборки из deploy/linux.sh.
     set_target_properties(ExpenseTracker PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
 endif()
 

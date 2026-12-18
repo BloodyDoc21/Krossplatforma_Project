@@ -1,3 +1,6 @@
+/************************************************************************
+ * Чтение и запись истории расходов в формате XML.
+ ***********************************************************************/
 #pragma once
 
 #include <QList>
@@ -6,10 +9,10 @@
 
 struct Expense;
 
-// Reads a complete version-1 document. Entries and total are unchanged on error.
+// Читает XML-документ версии 1 целиком. При ошибке записи и итоговая сумма не меняются.
 bool readExpenseXml(const QString &path, QList<Expense> &entries, qint64 &total,
                     QString &error);
 
-// Validates the complete snapshot before atomically replacing the destination.
+// Проверяет все данные перед атомарной заменой файла назначения.
 bool writeExpenseXml(const QString &path, const QList<Expense> &entries,
                      QString &error);

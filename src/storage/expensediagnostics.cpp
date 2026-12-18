@@ -23,7 +23,7 @@ struct State {
 };
 State &state()
 {
-    // Qt may issue messages from a worker thread during static teardown.
+    // Qt может отправлять сообщения из рабочего потока при уничтожении статических объектов.
     static State *const value = new State;
     return *value;
 }
@@ -71,7 +71,7 @@ void persist(State &s, Action &action)
     if (!s.enabled || action.persisted)
         return;
 
-    // Built from constants plus time, never from the Qt message or its context.
+    // Запись формируется из констант и времени, без текста или контекста сообщения Qt.
     const auto timestamp = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toLatin1();
     const QByteArray line = timestamp + (action.ok ? " [INFO] " : " [WARN] ")
                           + action.code + (action.ok ? " ok\n" : " failed\n");
@@ -104,8 +104,8 @@ void expenseHandler(QtMsgType type, const QMessageLogContext &context, const QSt
         }
     }
 
-    // Do not call Qt logging recursively. External diagnostic text is only
-    // passed through to the existing console handler, never to the log file.
+    // Не вызываем журналирование Qt рекурсивно. Внешние диагностические сообщения
+    // передаются только действующему обработчику консоли и не попадают в файл журнала.
     if (previous && previous != expenseHandler)
         previous(type, context, message);
     else {
@@ -139,8 +139,8 @@ bool initExpenseDiagnostics(const QString &dataDirectory, QString &error)
         error = QStringLiteral("Не удалось создать каталог журнала.");
         return false;
     }
-    // A symlink or a file accessible for reading but not appending is not a
-    // valid sink. Limit verification to the configured per-user directory.
+    // Символическая ссылка или файл, доступный для чтения, но не для дописывания,
+    // не подходит для журнала. Проверяем только заданный каталог пользователя.
     QFile probe;
     if (!openLog(probe, path)) {
         error = QStringLiteral("Не удалось открыть журнал диагностики.");
@@ -168,8 +168,8 @@ void logExpenseAction(const QString &action, bool ok)
         qCWarning(expenseAudit, "%s failed", code);
     activeAction = outer;
 
-    // A Qt logging rule can turn off the category in the console; the fixed
-    // diagnostic record should still be written if diagnostics were enabled.
+    // Правило журналирования Qt может отключить категорию в консоли. Если диагностика включена,
+    // запись установленного формата всё равно должна попасть в журнал.
     if (!event.persisted) {
         auto &s = state();
         QMutexLocker lock(&s.mutex);

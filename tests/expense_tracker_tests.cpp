@@ -81,7 +81,7 @@ private slots:
         QVERIFY2(QSqlDatabase::isDriverAvailable("QSQLITE"),
                  "The Qt SQLite driver (QSQLITE) must be installed.");
         QVERIFY(workingDir_.isValid());
-        // Migration looks for a legacy history.txt in the process working directory.
+        // При переносе данных старый history.txt ищется в рабочем каталоге процесса.
         QVERIFY(QDir::setCurrent(workingDir_.path()));
     }
 

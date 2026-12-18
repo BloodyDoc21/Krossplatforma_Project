@@ -137,7 +137,7 @@ private:
             status_->setText(tr("Нет активного частного IPv4-интерфейса с широковещанием."));
             return;
         }
-        // A single installation per host is expected; bind fails if the port is taken.
+        // На одном компьютере предполагается одна установка. Если порт занят, привязка не удастся.
         if(!socket_.bind(QHostAddress::AnyIPv4,Port,QAbstractSocket::DontShareAddress)){
             status_->setText(tr("Не удалось открыть UDP %1: %2").arg(Port).arg(socket_.errorString()));
             return;

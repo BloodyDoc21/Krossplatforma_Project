@@ -42,7 +42,7 @@ void notifyWindow(QMainWindow *window)
         return;
     }
 #elif defined(Q_OS_LINUX)
-    // Works on Linux desktops without a notification daemon or a system tray.
+    // Работает и в окружениях Linux без службы уведомлений или системного трея.
     qInfo().noquote() << QStringLiteral("[ExpenseTracker] Linux:") << message;
 #endif
     window->statusBar()->showMessage(message, 5000);
@@ -70,7 +70,7 @@ void createTray(QMainWindow *window, QMenu *platform)
     QAction *show = menu->addAction(QMainWindow::tr("Показать окно"));
     QAction *exit = menu->addAction(QMainWindow::tr("Выход"));
     tray->setContextMenu(menu);
-    // Menu belongs to the window; detach before it is deleted or the tray is.
+    // Меню принадлежит окну. Отсоединяем его перед удалением окна или значка системного трея.
     QObject::connect(menu, &QObject::destroyed, tray, [tray] { tray->setContextMenu(nullptr); });
 
     const auto restore = [window] {

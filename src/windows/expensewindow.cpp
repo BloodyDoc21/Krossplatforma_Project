@@ -61,8 +61,8 @@ void styleCalendarWeekends(QDateEdit *edit)
     if (!calendar)
         return;
 
-    // The calendar supplies its own red for weekends instead of using the
-    // palette's text role. Choose a readable red against the actual surface.
+    // Для выходных календарь берёт собственный красный цвет вместо цвета текста из палитры.
+    // Подбираем оттенок красного, который хорошо виден на фактическом фоне.
     const bool dark = edit->palette().base().color().lightness() < 128;
     QTextCharFormat weekend;
     weekend.setForeground(QColor(dark ? "#fca5a5" : "#a62632"));
@@ -321,8 +321,8 @@ void ExpenseWindow::setupActions()
     static const QString lightStyle = qApp->style()->objectName();
     static const QPalette lightPalette = qApp->palette();
     const auto applyTheme = [this](bool enabled) {
-        // Native styles can paint light control backgrounds even when the
-        // palette supplies light text. Fusion respects our dark palette.
+        // Системные стили могут рисовать светлый фон элементов даже тогда, когда палитра
+        // задаёт светлый текст. Стиль Fusion учитывает нашу тёмную палитру.
         qApp->setStyleSheet(QString{});
         const QString style = enabled ? QStringLiteral("Fusion") : lightStyle;
         if (qApp->style()->objectName().compare(style, Qt::CaseInsensitive) != 0)

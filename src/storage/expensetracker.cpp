@@ -117,8 +117,8 @@ bool ExpenseTracker::migrateDatabase()
     auto prior = dataDirectory.filePath("history.json");
     if (!QFile::exists(prior)) {
         prior = dataDirectory.filePath("history.txt");
-        // Preserve the original migration only for the default profile. An
-        // explicitly isolated profile must not pick up a file from the CWD.
+        // Сохраняем прежний перенос данных только для профиля по умолчанию.
+        // Явно изолированный профиль не должен брать файл из текущего рабочего каталога.
         if (!QFile::exists(prior) && qEnvironmentVariableIsEmpty("EXPENSE_TRACKER_DATA_DIR")
             && dataDirectory == QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))) {
             prior = QFileInfo("history.txt").absoluteFilePath();
@@ -222,7 +222,7 @@ bool ExpenseTracker::readJson(const QString &path, QList<Expense> &loaded, qint6
             emit errorOccurred(tr("Текстовое поле расхода слишком длинное или содержит недопустимый символ."));
             return false;
         }
-        // Old exports omitted the date. If present, its value must be text.
+        // В старых выгрузках даты не было. Если дата указана, её значение должно быть строкой.
         const auto dateValue = object.value("date");
         const QString dateText = dateValue.toString();
         const auto date = QDate::fromString(dateText, Qt::ISODate);

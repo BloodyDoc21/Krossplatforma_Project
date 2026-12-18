@@ -43,7 +43,7 @@ cmake --build build-windows --config Release --parallel
 | [expensechart.cpp](../src/widgets/expensechart.cpp), [expensexml.cpp](../src/storage/expensexml.cpp) | Агрегация копии истории в рабочем потоке, диаграмма `QPainter`; отдельный строгий парсер XML. |
 | [ratesdialog.cpp](../src/api/ratesdialog.cpp), [peersdialog.cpp](../src/network/peersdialog.cpp) | Асинхронный запрос котировок и кэш; обнаружение копий по UDP без передачи истории. |
 | [expenseaudit.h](../src/storage/expenseaudit.h), [expensediagnostics.cpp](../src/storage/expensediagnostics.cpp), [expenseplatform.cpp](../src/windows/expenseplatform.cpp) | Журнал операций без содержимого расходов, системное открытие папки, поддержка трея Windows. |
-| [resources.qrc](../resources/resources.qrc), [resources/icons/](../resources/icons/), [resources/styles/](../resources/styles/) | Встроенные иконки и QSS для светлой/тёмной темы. |
+| [resources.qrc](../resources/resources.qrc), [icons/](../resources/icons/), [images/](../resources/images/), [styles/](../resources/styles/) | SVG-иконки, стрелка XPM и QSS для светлой и тёмной тем. В коде ресурсы доступны по адресам `:/assets/…`. |
 
 См. [диаграммы компонентов, хранения и импорта XML](ARCHITECTURE.md).
 
@@ -61,7 +61,7 @@ ctest --test-dir build-tests --build-config Release --output-on-failure
 
 Наборы CTest:
 
-- `expense_tracker_core`: создание, редактирование и удаление, сохранение SQLite, валидация суммы и даты, миграция, транзакции и откат, аккуратная обработка JSON/XML, защита от замены изменённой истории.
+- `expense_tracker_core`: создание, редактирование и удаление, SQLite, миграция, транзакции и откат. Проверяет, что некорректный JSON или XML не заменяет историю, а допустимые значения на границах длины сохраняются при переносе из JSON через XML в SQLite.
 - `expense_history_sort`: сортировка четырёх столбцов, поиск и отбор по категории, редактирование и удаление выбранной записи после перестановки строк.
 - `expense_rate_cache`: чтение и проверки кэша котировок через окно в режиме offscreen, без запроса к внешнему API. Для сценария с символической ссылкой в основном наборе используется POSIX; на Windows он пропускается.
 

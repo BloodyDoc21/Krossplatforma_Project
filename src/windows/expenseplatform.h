@@ -1,6 +1,9 @@
+/************************************************************************
+ * Интеграция приложения с возможностями рабочего стола.
+ ***********************************************************************/
 #pragma once
 
 class QMainWindow;
 
-// Adds local desktop actions once. Does not read or transmit expense records.
+// Добавляет действия рабочего стола один раз. Не читает и не передаёт записи о расходах.
 void enableExpensePlatform(QMainWindow *window);
